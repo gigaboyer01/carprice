@@ -13,7 +13,8 @@ internal object VehicleNameMatcher {
 
     fun find(message: String): Match {
         val text = PersianCarParser.normalize(message)
-        val modelPhrase = text.substringBefore(Regex("(?:مدل|سال|ساخت)\\s*\\d{2,4}")).trim()
+        val yearMarker = Regex("(?:مدل|سال|ساخت)\\s*\\d{2,4}").find(text)?.range?.first
+        val modelPhrase = yearMarker?.let { text.substring(0, it) } ?: text
         val tokens = modelPhrase.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 }.take(7)
         val scores = CarCatalog.cars.mapNotNull { car ->
             val score = (car.aliases + car.title).maxOfOrNull { alias ->
