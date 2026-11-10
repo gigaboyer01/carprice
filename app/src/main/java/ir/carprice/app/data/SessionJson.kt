@@ -1,0 +1,81 @@
+package ir.carprice.app.data
+
+import ir.carprice.app.domain.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Explicit, versioned local JSON for immutable history snapshots. */
+object SessionJson {
+    fun spec(value: VehicleSpec): String = JSONObject().apply {
+        put("version", 1)
+        put("carKey", value.carKey ?: JSONObject.NULL)
+        put("year", value.year ?: JSONObject.NULL)
+        put("mileage", value.mileage ?: JSONObject.NULL)
+        put("color", value.color ?: JSONObject.NULL)
+        put("trim", value.trim ?: JSONObject.NULL)
+        put("overall", value.overall ?: JSONObject.NULL)
+        put("parts", JSONObject().also { obj -> value.parts.forEach { (key, state) -> obj.put(key, state.name) } })
+        put("notes", JSONArray(value.notes))
+    }.toString()
+
+    fun parseSpec(data: String): VehicleSpec = try {
+        val obj = JSONObject(data)
+        val p = obj.optJSONObject("parts") ?: JSONObject()
+        val parts = buildMap {
+            p.keys().forEach { key ->
+                runCatching { PartState.valueOf(p.getString(key)) }.getOrNull()?.let { put(key, it) }
+            }
+        }
+        val notes = obj.optJSONArray("notes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        VehicleSpec(
+            carKey = obj.optString("carKey").takeIf { it.isNotBlank() && it != "null" },
+            year = obj.optInt("year").takeIf { it != 0 },
+            mileage = if (obj.isNull("mileage") || !obj.has("mileage")) null else obj.optLong("mileage"),
+            color = obj.optString("color").takeIf { it.isNotBlank() && it != "null" },
+            trim = obj.optString("trim").takeIf { it.isNotBlank() && it != "null" },
+            parts = parts,
+            overall = obj.optString("overall").takeIf { it.isNotBlank() && it != "null" },
+            notes = notes
+        )
+    } catch (_: Exception) { VehicleSpec() }
+
+    fun messages(list: List<ChatMessage>): String = JSONArray().apply {
+        list.forEach { m -> put(JSONObject().apply {
+            put("role", m.role); put("text", m.text); put("at", m.at)
+            m.spec?.let { put("spec", JSONObject(spec(it))) }
+            m.result?.let { p -> put("result", JSONObject().apply {
+                put("low", p.low ?: JSONObject.NULL)
+                put("high", p.high ?: JSONObject.NULL)
+                put("source", p.source)
+                put("status", p.status)
+                put("detail", p.detail)
+                put("retrievedAt", p.retrievedAt)
+            }) }
+        }) }
+    }.toString()
+
+    fun parseMessages(json: String): List<ChatMessage> = try {
+        val array = JSONArray(json)
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            val r = item.optJSONObject("result")
+            val result = r?.let {
+                PriceResult(
+                    low = if (it.isNull("low")) null else it.optLong("low"),
+                    high = if (it.isNull("high")) null else it.optLong("high"),
+                    source = it.optString("source", "hamrah-base"),
+                    status = it.optString("status", "unavailable"),
+                    detail = it.optString("detail"),
+                    retrievedAt = it.optLong("retrievedAt")
+                )
+            }
+            ChatMessage(
+                role = item.optString("role", "assistant"),
+                text = item.optString("text"),
+                at = item.optLong("at"),
+                spec = item.optJSONObject("spec")?.let { parseSpec(it.toString()) },
+                result = result
+            )
+        }
+    } catch (_: Exception) { emptyList() }
+}
