@@ -13,7 +13,7 @@ import java.net.URL
 class ProviderLiveTest {
     @Test fun oldVehicleBrandDoesNotResolveNewAmbiguousModel() = runBlocking {
         assumeTrue(System.getenv("CARPRICE_LIVE_TESTS") == "1")
-        val spec = VehicleSpec(carKey = "search:X3", year = 2024, mileage = 10000)
+        val spec = VehicleSpec(carKey = "search:X3", year = 2024, mileage = 10000, color = "سفید", overall = "بدنه بدون رنگ")
         val result = PriceClient().getBasePrice(spec, listOf("بی ام و X3 مدل ۲۰۲۴", "X3 مدل ۲۰۲۴"))
         assertTrue("brand from old message must not be used: ${result.detail}",
             !result.available && result.detail.startsWith("مدل خودرو مبهم"))

@@ -32,20 +32,20 @@ class Peugeot405LiveTest {
         }
     }
 
-    @Test fun noTrimSelectsBaseGlx() = runBlocking {
+    @Test fun missingTrimNeverAutoselectsGlx() = runBlocking {
         assumeTrue(System.getenv("CARPRICE_LIVE_TESTS") == "1")
-        val input = "پژو ۴۰۵ مدل ۱۳۹۸، ۱۰۰ هزار کار"
+        val input = "پژو ۴۰۵ مدل ۱۳۹۸، ۱۰۰ هزار کار، سفید، بدنه بدون رنگ"
         val spec = parser.parse(input).spec
         val result = PriceClient().getBasePrice(spec, listOf(input))
         println("ambiguous: ${result.status} ${result.detail}")
-        assertTrue(result.detail, result.available)
-        assertTrue(result.detail.contains("تیپ: Glx"))
-        assertTrue(result.detail.contains("به‌طور خودکار انتخاب شد"))
+        assertFalse(result.available)
+        assertEquals("needs_choice", result.status)
+        assertTrue(result.choices.any { it.kind == "trim" })
     }
 
     @Test fun dualFuelMustNotBeIdentifiedAsPetrol() = runBlocking {
         assumeTrue(System.getenv("CARPRICE_LIVE_TESTS") == "1")
-        val input = "پژو ۴۰۵ مدل ۱۳۹۸ GLX دوگانه، ۱۰۰ هزار کار"
+        val input = "پژو ۴۰۵ مدل ۱۳۹۸ GLX دوگانه، ۱۰۰ هزار کار، سفید، بدنه بدون رنگ"
         val result = PriceClient().getBasePrice(parser.parse(input).spec, listOf(input))
         println("dual-fuel: ${result.status} ${result.detail}")
         assertTrue("نباید تیپ بنزینی به جای دوگانه انتخاب شود: ${result.detail}",
