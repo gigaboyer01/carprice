@@ -76,7 +76,7 @@ class ChatViewModel(
         val session = _state.value.session
         val parsed = interpreter.parse(value, session)
         val response = when {
-            parsed.choices.isNotEmpty() -> "این نام برای چند خودرو استفاده می‌شود. خودرو را انتخاب کن:"
+            parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
             parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
             parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. نام تیپ، سال، کارکرد یا وضعیت دقیق قطعه را بنویس."

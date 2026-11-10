@@ -32,6 +32,15 @@ class ConversationInterpreterTest {
         assertEquals(1400, result.spec.year)
     }
 
+    @Test fun answeringWithEnglishBrandKeepsClickableChoices() {
+        val session = ChatSession("waiting", VehicleSpec(),
+            listOf(ChatMessage("assistant", "نام دقیق خودرو را بنویس؛ مثلاً پژو ۲۰۷")))
+        val result = interpreter.parse("MVM مدل ۱۴۰۲", session)
+        assertNull(result.spec.carKey)
+        assertEquals(1402, result.spec.year)
+        assertEquals(3, result.choices.size)
+    }
+
     @Test fun newConversationDoesNotInheritOldVehicle() {
         val result = interpreter.parse("پژو ۲۰۶ مدل ۱۳۹۸", ChatSession("new"))
         assertEquals("peugeot_206", result.spec.carKey)

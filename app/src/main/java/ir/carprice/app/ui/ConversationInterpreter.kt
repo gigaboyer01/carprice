@@ -2,7 +2,6 @@ package ir.carprice.app.ui
 
 import ir.carprice.app.domain.ChatSession
 import ir.carprice.app.domain.ParseResult
-import ir.carprice.app.domain.CarCatalog
 import ir.carprice.app.domain.VehicleSpec
 import ir.carprice.app.nlp.PersianCarParser
 import ir.carprice.app.nlp.VehicleNameMatcher

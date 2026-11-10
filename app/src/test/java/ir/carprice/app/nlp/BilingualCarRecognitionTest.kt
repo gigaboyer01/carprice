@@ -107,6 +107,20 @@ class BilingualCarRecognitionTest {
         }
     }
 
+    @Test fun brandOnlySwitchDoesNotInheritAnotherCarsMileageOrDamage() {
+        val old = ir.carprice.app.domain.VehicleSpec(
+            carKey = "toyota_camry", year = 2017, mileage = 80000L, color = "مشکی",
+            parts = mapOf("کاپوت" to PartState.REPLACED)
+        )
+        val next = parser.parse("MVM مدل ۱۴۰۲", old)
+        assertNull(next.spec.carKey)
+        assertEquals(1402, next.spec.year)
+        assertNull(next.spec.mileage)
+        assertNull(next.spec.color)
+        assertTrue(next.spec.parts.isEmpty())
+        assertTrue(next.choices.size >= 3)
+    }
+
     @Test fun separateCarsInOneMessageAreNotCollapsedIntoOne() {
         listOf("Peugeot 206 و 207", "MVM X22 یا X55", "پراید ۱۳۱ و پژو پارس").forEach { text ->
             val actual = parser.parse("$text مدل ۱۴۰۲")

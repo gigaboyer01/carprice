@@ -69,11 +69,13 @@ class PersianCarParser {
         )
         val matchedCar = vehicleMatch.car
         if (vehicleMatch.alternatives.isNotEmpty()) {
-            warnings += if (vehicleMatch.mentionedBrand != null && matchedCar == null)
-                if (vehicleMatch.alternatives.size == 1)
-                    "برند «${vehicleMatch.mentionedBrand}» شناسایی شد؛ مدل خودرو را تأیید کن."
-                else "از برند «${vehicleMatch.mentionedBrand}» چند مدل وجود دارد؛ مدل دقیق را انتخاب کن."
-            else "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
+            warnings += when {
+                vehicleMatch.mentionedBrand != null && vehicleMatch.alternatives.size == 1 ->
+                    "برند «" + vehicleMatch.mentionedBrand + "» شناسایی شد؛ مدل خودرو را تأیید کن."
+                vehicleMatch.mentionedBrand != null ->
+                    "از برند «" + vehicleMatch.mentionedBrand + "» چند مدل وجود دارد؛ مدل دقیق را انتخاب کن."
+                else -> "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
+            }
         }
         if (matchedCar != null) {
             if (result.carKey != matchedCar.key) {
