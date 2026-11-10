@@ -36,19 +36,28 @@ internal object VehicleNameMatcher {
         val brands = CarBrandDictionary.recognized(text)
         val brandName = brands.joinToString(" / ") { it.title }.takeIf { it.isNotBlank() }
 
-        val exact = CarCatalog.cars.flatMap { car ->
-            (car.aliases + car.title).distinct().mapNotNull { alias ->
+        val allExact = CarCatalog.cars.flatMap { car ->
+            (car.aliases + car.title).distinct().flatMap { alias ->
                 val normalized = CarBrandDictionary.normalizeName(alias)
-                if (normalized.isEmpty()) return@mapNotNull null
-                val match = Regex("(?<![\\p{L}\\d])" + Regex.escape(normalized) + "(?![\\p{L}\\d])")
-                    .find(text) ?: return@mapNotNull null
-                // Bare numbers followed by amount/mileage units are not vehicle names.
-                val tail = text.substring(match.range.last + 1).trimStart()
-                if (normalized.all(Char::isDigit) && Regex(
-                        "^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])"
-                    ).containsMatchIn(tail)) return@mapNotNull null
-                Evidence(car, 400 + normalized.length * 5,
-                    match.range.first, match.range.last + 1)
+                if (normalized.isEmpty()) return@flatMap emptyList<Evidence>()
+                Regex("(?<![\\p{L}\\d])" + Regex.escape(normalized) + "(?![\\p{L}\\d])")
+                    .findAll(text).mapNotNull { match ->
+                        val tail = text.substring(match.range.last + 1).trimStart()
+                        if (normalized.all(Char::isDigit) && Regex(
+                                "^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])"
+                            ).containsMatchIn(tail)) null
+                        else Evidence(car, 400 + normalized.length * 5,
+                            match.range.first, match.range.last + 1)
+                    }.toList()
+            }
+        }
+        // "پراید 131" contains "پراید" and "131", but it is ONE model.
+        // Ignore shorter aliases when a larger, explicit alias spans them.
+        val exact = allExact.filterNot { hit ->
+            allExact.any { covering ->
+                covering.car.key != hit.car.key &&
+                    covering.first <= hit.first && covering.endExclusive >= hit.endExclusive &&
+                    (covering.endExclusive - covering.first > hit.endExclusive - hit.first)
             }
         }
         val multipleModels = exact.any { first ->
