@@ -26,13 +26,13 @@ internal class ConversationInterpreter(private val parser: PersianCarParser) {
             if (fresh.spec.car != null) fresh else parser.parse(value, session.spec)
         } else parser.parse(value, session.spec)
         return when {
-            session.spec.car == null && extracted.spec.car == null && extracted.changed.isEmpty() &&
+            session.spec.car == null && extracted.spec.car == null && extracted.changed.isEmpty() && extracted.choices.isEmpty() &&
                 session.messages.lastOrNull()?.text?.startsWith("نام دقیق خودرو را بنویس") == true ->
                 ParseResult(session.spec.copy(carKey = "search:$value"), listOf("خودرو"))
             !sinceEstimate && pending?.detail?.startsWith("تیپ خودرو مبهم") == true && extracted.changed.all { it == "تیپ" } ->
                 ParseResult(session.spec.copy(trim = value), listOf("تیپ"))
             !sinceEstimate && (pending?.detail?.startsWith("مدل خودرو مبهم") == true ||
-                pending?.detail?.startsWith("این خودرو در فهرست") == true) && extracted.changed.isEmpty() ->
+                pending?.detail?.startsWith("این خودرو در فهرست") == true) && extracted.changed.isEmpty() && extracted.choices.isEmpty() ->
                 ParseResult(session.spec.copy(carKey = "search:$value", trim = null), listOf("خودرو"))
             else -> extracted
         }
