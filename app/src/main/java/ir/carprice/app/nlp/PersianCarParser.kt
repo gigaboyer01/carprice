@@ -59,9 +59,17 @@ class PersianCarParser {
         var result = previous
 
         val vehicleMatch = VehicleNameMatcher.find(t)
+        if (vehicleMatch.multipleModels) return ParseResult(
+            previous, emptyList(), listOf("چند مدل مختلف در پیام آمده است؛ فقط یک خودرو را مشخص کن.")
+        )
+        if (vehicleMatch.brandConflict) return ParseResult(
+            previous, emptyList(), listOf("نام برند و مدل با هم مطابقت ندارند؛ برند یا مدل را اصلاح کن.")
+        )
         val matchedCar = vehicleMatch.car
         if (vehicleMatch.alternatives.isNotEmpty()) {
-            warnings += "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
+            warnings += if (vehicleMatch.mentionedBrand != null && matchedCar == null)
+                "از برند «${vehicleMatch.mentionedBrand}» چند مدل در فهرست وجود دارد؛ مدل دقیق را انتخاب کن."
+            else "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
         }
         if (matchedCar != null) {
             if (result.carKey != matchedCar.key) {
@@ -71,7 +79,7 @@ class PersianCarParser {
                 else VehicleSpec(carKey = matchedCar.key)
             }
             changed += "خودرو"
-        } else if (previous.carKey == null && vehicleMatch.alternatives.isEmpty()) {
+        } else if (previous.carKey == null && vehicleMatch.alternatives.isEmpty() && vehicleMatch.mentionedBrand == null) {
             val name = Regex("^(.+?)\\s+(?:مدل|سال|ساخت)\\s*[:：]?\\s*\\d{2,4}").find(t)
                 ?.groupValues?.get(1)?.trim(' ', '،', ',')
             val candidate = name?.replace(Regex("^(?:(?:حالا|قیمت|ماشین|خودرو|لطفا|لطفاً|استعلام)\\s+)+"), "")
@@ -82,7 +90,7 @@ class PersianCarParser {
         }
 
         val explicitYear = Regex("(?:مدل|سال|ساخت)\\s*[:：]?\\s*(\\d{2,4})").find(t)?.groupValues?.get(1)
-        val yearContext = explicitYear != null || matchedCar != null || Regex("^\\d{2,4}$").matches(t)
+        val yearContext = explicitYear != null || matchedCar != null || vehicleMatch.mentionedBrand != null || Regex("^\\d{2,4}$").matches(t)
         val fullYear = if (yearContext) Regex("(?<!\\d)(13[89]\\d|140[0-6]|19\\d{2}|20[0-2]\\d)(?!\\d)")
             .findAll(t).firstOrNull { match ->
                 !Regex("^\\s*(?:هزار|میلیون|کیلومتر|کار|تا)(?![\\p{L}])").containsMatchIn(t.substring(match.range.last + 1)) &&

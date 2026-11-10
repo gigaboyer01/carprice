@@ -5,54 +5,113 @@ import ir.carprice.app.domain.CatalogCar
 import kotlin.math.min
 
 /**
- * Recognizes model names without requiring brand tokens. Strong exact aliases win;
- * a single-typo name is accepted only with a clear lead. Shared names stay ambiguous.
+ * Bilingual model recognition. Brand is supporting evidence, not a prerequisite.
+ * A lone brand offers models; a conflicting brand never silently changes model.
  */
 internal object VehicleNameMatcher {
-    data class Match(val car: CatalogCar?, val alternatives: List<CatalogCar> = emptyList())
+    data class Match(
+        val car: CatalogCar?,
+        val alternatives: List<CatalogCar> = emptyList(),
+        val mentionedBrand: String? = null,
+        val brandConflict: Boolean = false,
+        val multipleModels: Boolean = false
+    )
+
+    private data class Evidence(
+        val car: CatalogCar,
+        val score: Int,
+        val first: Int = -1,
+        val endExclusive: Int = -1
+    )
+
+    private val nonModelWords = setOf(
+        "قیمت", "تومان", "میلیون", "هزار", "هزارتا", "کیلومتر", "کارکرد",
+        "ماشین", "خودرو", "حدود", "تخمین", "محاسبه", "بدنه", "سفید",
+        "مشکی", "تعویض", "کاپوت", "گلگیر", "رنگشده", "رنگش", "دارم",
+        "چه", "چند", "قیمتی", "چقدر", "please", "price", "car"
+    )
 
     fun find(message: String): Match {
-        val text = PersianCarParser.normalize(message)
-        val yearMarker = Regex("(?:مدل|سال|ساخت)\\s*\\d{2,4}").find(text)?.range?.first
-        val modelPhrase = yearMarker?.let { text.substring(0, it) } ?: text
-        val nonModelWords = setOf(
-            "قیمت", "تومان", "میلیون", "هزار", "هزارتا", "کیلومتر", "کارکرد",
-            "ماشین", "خودرو", "حدود", "تخمین", "محاسبه", "بدنه", "سفید",
-            "مشکی", "تعویض", "کاپوت", "گلگیر", "رنگشده", "رنگش", "دارم"
-        )
-        val tokens = modelPhrase.split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length >= 4 && it !in nonModelWords }.take(7)
-        val scores = CarCatalog.cars.mapNotNull { car ->
-            val score = (car.aliases + car.title).maxOfOrNull { alias ->
-                scoreAlias(text, tokens, PersianCarParser.normalize(alias), PersianCarParser.normalize(car.brand))
-            } ?: 0
-            if (score > 0) car to score else null
-        }.sortedWith(compareByDescending<Pair<CatalogCar, Int>> { it.second }.thenBy { it.first.key })
-        val top = scores.firstOrNull() ?: return Match(null)
-        val threshold = if (top.second >= 400) 12 else 35
-        val alternatives = scores.filter { it.second >= top.second - threshold }.map { it.first }
-        if (alternatives.size > 1) return Match(null, alternatives.take(8))
-        return Match(top.first)
+        val text = CarBrandDictionary.normalizeName(message)
+        val brands = CarBrandDictionary.recognized(text)
+        val brandName = brands.joinToString(" / ") { it.title }.takeIf { it.isNotBlank() }
+
+        val exact = CarCatalog.cars.flatMap { car ->
+            (car.aliases + car.title).distinct().mapNotNull { alias ->
+                val normalized = CarBrandDictionary.normalizeName(alias)
+                if (normalized.isEmpty()) return@mapNotNull null
+                val match = Regex("(?<![\\p{L}\\d])" + Regex.escape(normalized) + "(?![\\p{L}\\d])")
+                    .find(text) ?: return@mapNotNull null
+                // Bare numbers followed by amount/mileage units are not vehicle names.
+                val tail = text.substring(match.range.last + 1).trimStart()
+                if (normalized.all(Char::isDigit) && Regex(
+                        "^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])"
+                    ).containsMatchIn(tail)) return@mapNotNull null
+                Evidence(car, 400 + normalized.length * 5,
+                    match.range.first, match.range.last + 1)
+            }
+        }
+        val multipleModels = exact.any { first ->
+            exact.any { second ->
+                first.car.key != second.car.key &&
+                    (first.endExclusive <= second.first || second.endExclusive <= first.first)
+            }
+        }
+        if (multipleModels) return Match(null, mentionedBrand = brandName, multipleModels = true)
+
+        val raw = if (exact.isNotEmpty()) exact else fuzzyEvidence(text)
+        val ranked = raw.groupBy { it.car.key }.values.map { items ->
+            items.maxBy { it.score }
+        }.sortedWith(compareByDescending<Evidence> { it.score }.thenBy { it.car.key })
+
+        if (brands.size > 1 && CarCatalog.cars.none { car -> brands.all { it.accepts(car) } }) {
+            return Match(null, mentionedBrand = brandName, brandConflict = true)
+        }
+        val compatible = ranked.filter { evidence -> brands.all { it.accepts(evidence.car) } }
+
+        if (ranked.isNotEmpty() && compatible.isEmpty() && brands.isNotEmpty()) {
+            return Match(null, mentionedBrand = brandName, brandConflict = true)
+        }
+        if (compatible.isEmpty() && brands.isNotEmpty()) {
+            // "MVM", "Citroen", "Toyota" etc. alone mean a brand, not a car.
+            val options = CarCatalog.cars.filter { car -> brands.all { it.accepts(car) } }
+                .take(12)
+            return Match(null, alternatives = options, mentionedBrand = brandName)
+        }
+
+        val best = compatible.firstOrNull() ?: return Match(null)
+        // Identical, shared names (X5, Cerato, Rio, S5) remain ambiguous.
+        val threshold = if (best.score >= 400) 12 else 35
+        val competing = compatible.filter { it.score >= best.score - threshold }
+            .map { it.car }
+        return if (competing.size > 1) {
+            Match(null, alternatives = competing.take(8), mentionedBrand = brandName)
+        } else {
+            Match(best.car, mentionedBrand = brandName)
+        }
     }
 
-    private fun scoreAlias(text: String, tokens: List<String>, alias: String, brand: String): Int {
-        if (alias.isBlank()) return 0
-        val exactMatch = Regex("(?<![\\p{L}\\d])${Regex.escape(alias)}(?![\\p{L}\\d])").find(text)
-        val isMoneyOrMileage = alias.all { it.isDigit() } && exactMatch?.let {
-            Regex("^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])")
-                .containsMatchIn(text.substring(it.range.last + 1).trimStart())
-        } == true
-        val explicit = exactMatch != null && !isMoneyOrMileage
-        val brandMentioned = brand.isNotBlank() &&
-            Regex("(?<![\\p{L}\\d])${Regex.escape(brand)}(?![\\p{L}\\d])").containsMatchIn(text)
-        if (explicit) return 400 + alias.length * 5 + if (brandMentioned) 30 else 0
-        // Fuzzy matching only on standalone model tokens BEFORE the year/specification.
-        // Never fuzzy-match 1–3 character codes: they collide heavily between makers.
-        if (alias.contains(' ') || alias.length < 5 || tokens.isEmpty()) return 0
-        val distance = tokens.minOfOrNull { token ->
-            if (kotlin.math.abs(token.length - alias.length) > 1) 99 else levenshtein(token, alias)
-        } ?: 99
-        return if (distance == 1) 180 + alias.length * 4 + if (brandMentioned) 20 else 0 else 0
+    private fun fuzzyEvidence(text: String): List<Evidence> {
+        val marker = Regex("(?:مدل|سال|ساخت)\\s*\\d{2,4}")
+            .find(text)?.range?.first
+        val phrase = marker?.let { text.substring(0, it) } ?: text
+        val tokens = phrase.split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 4 && it !in nonModelWords }.take(7)
+
+        return CarCatalog.cars.mapNotNull { car ->
+            val score = (car.aliases + car.title).maxOfOrNull { alias ->
+                val normalized = CarBrandDictionary.normalizeName(alias)
+                if (normalized.contains(' ') || normalized.length < 5 || tokens.isEmpty()) 0
+                else {
+                    val distance = tokens.minOfOrNull { token ->
+                        if (kotlin.math.abs(token.length - normalized.length) > 1) 99
+                        else levenshtein(token, normalized)
+                    } ?: 99
+                    if (distance == 1) 180 + normalized.length * 4 else 0
+                }
+            } ?: 0
+            if (score > 0) Evidence(car, score) else null
+        }
     }
 
     internal fun levenshtein(a: String, b: String): Int {
@@ -61,8 +120,10 @@ internal object VehicleNameMatcher {
             val next = IntArray(b.length + 1)
             next[0] = i + 1
             for (j in b.indices) {
-                next[j + 1] = min(min(next[j] + 1, previous[j + 1] + 1),
-                    previous[j] + if (a[i] == b[j]) 0 else 1)
+                next[j + 1] = min(
+                    min(next[j] + 1, previous[j + 1] + 1),
+                    previous[j] + if (a[i] == b[j]) 0 else 1
+                )
             }
             previous = next
         }
