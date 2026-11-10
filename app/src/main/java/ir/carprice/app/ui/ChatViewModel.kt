@@ -108,7 +108,8 @@ class ChatViewModel(
             "catalog" -> before.copy(
                 carKey = choice.value ?: return,
                 modelId = null, typeId = null, brandSlug = null, modelSlug = null,
-                selectedModelName = null, selectedBrandName = null,
+                selectedModelName = null,
+                selectedBrandName = CarCatalog.byKey(choice.value)?.brand,
                 notes = before.notes.filterNot { "نام خودرو مشترک" in it }
             )
             "model" -> before.copy(

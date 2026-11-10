@@ -79,7 +79,6 @@ class PriceClient {
                 )
             }
             val year = spec.year ?: throw ServiceException("unavailable", "سال ساخت خودرو را مشخص کنید.")
-            if (spec.notes.isNotEmpty()) throw ServiceException("unavailable", "جزئیات خودرو نیاز به بررسی دارد: " + spec.notes.joinToString(" "))
             val unsupported = spec.parts.filter { (name, state) ->
                 (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
                     state == PartState.HIT || state == PartState.REPAIRED
@@ -103,6 +102,9 @@ class PriceClient {
                     (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") })).joinToString("، ") +
                     ". وضعیت دقیق قطعات را به صورت رنگ‌شده یا تعویض‌شده مشخص کنید.")
             }
+            if (spec.notes.isNotEmpty()) throw ServiceException(
+                "unavailable", "جزئیات خودرو نیاز به بررسی دارد: " + spec.notes.joinToString(" ")
+            )
             val query = when (spec.carKey) {
                 "kmc_j7" -> "J7"
                 "kmc_x5" -> "X5"

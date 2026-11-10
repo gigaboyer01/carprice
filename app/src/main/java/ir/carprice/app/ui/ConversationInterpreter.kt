@@ -5,6 +5,7 @@ import ir.carprice.app.domain.ParseResult
 import ir.carprice.app.domain.CarCatalog
 import ir.carprice.app.domain.VehicleSpec
 import ir.carprice.app.nlp.PersianCarParser
+import ir.carprice.app.nlp.VehicleNameMatcher
 
 /** Applies follow-up answers only to the question currently awaiting an answer. */
 internal class ConversationInterpreter(private val parser: PersianCarParser) {
@@ -14,7 +15,7 @@ internal class ConversationInterpreter(private val parser: PersianCarParser) {
             val normalized = PersianCarParser.normalize(alias)
             Regex("(?<![\\p{L}\\d])${Regex.escape(normalized)}(?![\\p{L}\\d])").containsMatchIn(text)
         } }
-        if (mentioned.size > 1) return ParseResult(session.spec, emptyList(),
+        if (mentioned.size > 1 && VehicleNameMatcher.find(text).alternatives.isEmpty()) return ParseResult(session.spec, emptyList(),
             listOf("چند خودرو در پیام آمده است؛ لطفاً فقط خودروی مورد استعلام را مشخص کنید."))
         if (session.spec.car != null && Regex("مقایسه|بهتر(?:ه| است|هست)|بدتر(?:ه| است|هست)|نسبت به").containsMatchIn(text))
             return ParseResult(session.spec, emptyList(), listOf("برای مقایسه خودروها، ابتدا خودروی مورد استعلام را مشخص کنید."))
