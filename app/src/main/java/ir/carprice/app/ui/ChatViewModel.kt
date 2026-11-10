@@ -105,13 +105,18 @@ class ChatViewModel(
         val current = _state.value.session
         val before = current.spec
         val next: VehicleSpec = when (choice.kind) {
-            "catalog" -> before.copy(
-                carKey = choice.value ?: return,
-                modelId = null, typeId = null, brandSlug = null, modelSlug = null,
-                selectedModelName = null,
-                selectedBrandName = CarCatalog.byKey(choice.value)?.brand,
-                notes = before.notes.filterNot { "نام خودرو مشترک" in it }
-            )
+            "catalog" -> {
+                val key = choice.value ?: return
+                val source = if (before.carKey != null && before.carKey != key)
+                    VehicleSpec() else before
+                source.copy(
+                    carKey = key,
+                    modelId = null, typeId = null, brandSlug = null, modelSlug = null,
+                    selectedModelName = null,
+                    selectedBrandName = CarCatalog.byKey(key)?.brand,
+                    notes = source.notes.filterNot { "نام خودرو مشترک" in it }
+                )
+            }
             "model" -> before.copy(
                 modelId = choice.modelId ?: choice.id.takeIf { it > 0 } ?: return,
                 typeId = null,

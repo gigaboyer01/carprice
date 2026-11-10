@@ -37,9 +37,9 @@ internal object VehicleNameMatcher {
         val brandName = brands.joinToString(" / ") { it.title }.takeIf { it.isNotBlank() }
 
         val allExact = CarCatalog.cars.flatMap { car ->
-            (car.aliases + car.title).distinct().flatMap { alias ->
+            (car.aliases + car.title).distinct().flatMap aliasLoop@{ alias ->
                 val normalized = CarBrandDictionary.normalizeName(alias)
-                if (normalized.isEmpty()) return@flatMap emptyList<Evidence>()
+                if (normalized.isEmpty()) return@aliasLoop emptyList<Evidence>()
                 Regex("(?<![\\p{L}\\d])" + Regex.escape(normalized) + "(?![\\p{L}\\d])")
                     .findAll(text).mapNotNull { match ->
                         val tail = text.substring(match.range.last + 1).trimStart()

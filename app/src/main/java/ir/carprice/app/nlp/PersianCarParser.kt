@@ -56,7 +56,10 @@ class PersianCarParser {
         if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
             warnings += "این وضعیت در محاسبه خودکار معادل تأییدشده ندارد."
         }
-        var result = previous
+        // Selecting a new brand/model must not inherit damage, trim or mileage
+        // from an already identified, different vehicle.
+        var result = if (vehicleMatch.alternatives.isNotEmpty() && previous.carKey != null)
+            VehicleSpec() else previous
 
         val vehicleMatch = VehicleNameMatcher.find(t)
         if (vehicleMatch.multipleModels) return ParseResult(
@@ -68,7 +71,9 @@ class PersianCarParser {
         val matchedCar = vehicleMatch.car
         if (vehicleMatch.alternatives.isNotEmpty()) {
             warnings += if (vehicleMatch.mentionedBrand != null && matchedCar == null)
-                "از برند «${vehicleMatch.mentionedBrand}» چند مدل در فهرست وجود دارد؛ مدل دقیق را انتخاب کن."
+                if (vehicleMatch.alternatives.size == 1)
+                    "برند «${vehicleMatch.mentionedBrand}» شناسایی شد؛ مدل خودرو را تأیید کن."
+                else "از برند «${vehicleMatch.mentionedBrand}» چند مدل وجود دارد؛ مدل دقیق را انتخاب کن."
             else "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
         }
         if (matchedCar != null) {
