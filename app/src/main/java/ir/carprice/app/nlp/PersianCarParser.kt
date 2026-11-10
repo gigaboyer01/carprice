@@ -56,12 +56,11 @@ class PersianCarParser {
         if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
             warnings += "این وضعیت در محاسبه خودکار معادل تأییدشده ندارد."
         }
+        val vehicleMatch = VehicleNameMatcher.find(t)
         // Selecting a new brand/model must not inherit damage, trim or mileage
         // from an already identified, different vehicle.
         var result = if (vehicleMatch.alternatives.isNotEmpty() && previous.carKey != null)
             VehicleSpec() else previous
-
-        val vehicleMatch = VehicleNameMatcher.find(t)
         if (vehicleMatch.multipleModels) return ParseResult(
             previous, emptyList(), listOf("چند مدل مختلف در پیام آمده است؛ فقط یک خودرو را مشخص کن.")
         )
