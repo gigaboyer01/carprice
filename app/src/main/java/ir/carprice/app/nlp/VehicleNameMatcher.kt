@@ -15,7 +15,13 @@ internal object VehicleNameMatcher {
         val text = PersianCarParser.normalize(message)
         val yearMarker = Regex("(?:مدل|سال|ساخت)\\s*\\d{2,4}").find(text)?.range?.first
         val modelPhrase = yearMarker?.let { text.substring(0, it) } ?: text
-        val tokens = modelPhrase.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 }.take(7)
+        val nonModelWords = setOf(
+            "قیمت", "تومان", "میلیون", "هزار", "هزارتا", "کیلومتر", "کارکرد",
+            "ماشین", "خودرو", "حدود", "تخمین", "محاسبه", "بدنه", "سفید",
+            "مشکی", "تعویض", "کاپوت", "گلگیر", "رنگشده", "رنگش", "دارم"
+        )
+        val tokens = modelPhrase.split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 4 && it !in nonModelWords }.take(7)
         val scores = CarCatalog.cars.mapNotNull { car ->
             val score = (car.aliases + car.title).maxOfOrNull { alias ->
                 scoreAlias(text, tokens, PersianCarParser.normalize(alias), PersianCarParser.normalize(car.brand))
