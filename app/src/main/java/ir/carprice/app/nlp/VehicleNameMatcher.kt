@@ -31,7 +31,12 @@ internal object VehicleNameMatcher {
 
     private fun scoreAlias(text: String, tokens: List<String>, alias: String, brand: String): Int {
         if (alias.isBlank()) return 0
-        val explicit = Regex("(?<![\\p{L}\\d])${Regex.escape(alias)}(?![\\p{L}\\d])").containsMatchIn(text)
+        val exactMatch = Regex("(?<![\\p{L}\\d])${Regex.escape(alias)}(?![\\p{L}\\d])").find(text)
+        val isMoneyOrMileage = alias.all { it.isDigit() } && exactMatch?.let {
+            Regex("^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])")
+                .containsMatchIn(text.substring(it.range.last + 1).trimStart())
+        } == true
+        val explicit = exactMatch != null && !isMoneyOrMileage
         val brandMentioned = brand.isNotBlank() &&
             Regex("(?<![\\p{L}\\d])${Regex.escape(brand)}(?![\\p{L}\\d])").containsMatchIn(text)
         if (explicit) return 400 + alias.length * 5 + if (brandMentioned) 30 else 0
