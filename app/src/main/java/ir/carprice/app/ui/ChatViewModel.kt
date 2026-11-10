@@ -200,6 +200,11 @@ class ChatViewModel(
         persist { repository.deleteHistory(id) }
     }
 
+    fun deleteHistoryGroup(groupId: String) {
+        navigationVersion++
+        persist { repository.deleteHistoryGroup(groupId) }
+    }
+
     class Factory(
         private val repository: ChatRepository,
         private val preferences: SharedPreferences

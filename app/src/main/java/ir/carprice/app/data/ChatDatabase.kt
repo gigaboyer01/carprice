@@ -58,6 +58,8 @@ interface ChatDao {
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistory(id: String)
+    @Query("DELETE FROM history WHERE id = :chatId OR id LIKE :calculationPrefix")
+    suspend fun deleteHistoryGroup(chatId: String, calculationPrefix: String)
 }
 
 @Database(entities = [ConversationEntity::class, HistoryEntity::class], version = 1, exportSchema = false)

@@ -51,7 +51,7 @@ class ChatRepository(private val dao: ChatDao, val priceClient: PriceClient = Pr
         val now = System.currentTimeMillis()
         dao.saveAttempt(conversation(session, now), requireNotNull(conversationSnapshot(session, now)),
             HistoryEntity(
-                id = UUID.randomUUID().toString(),
+                id = "calc:${session.id}:${UUID.randomUUID()}",
                 title = session.spec.title(),
                 summary = (session.spec.mileage?.let { faDigits(it.toString()) + " کیلومتر" } ?: "کارکرد نامشخص") +
                     " · " + (session.spec.color ?: "رنگ نامشخص"),
@@ -69,4 +69,8 @@ class ChatRepository(private val dao: ChatDao, val priceClient: PriceClient = Pr
     }
 
     suspend fun deleteHistory(id: String) = dao.deleteHistory(id)
+    suspend fun deleteHistoryGroup(groupId: String) {
+        if (groupId.startsWith("legacy:")) dao.deleteHistory(groupId.removePrefix("legacy:"))
+        else dao.deleteHistoryGroup("chat:$groupId", "calc:$groupId:%")
+    }
 }

@@ -21,6 +21,11 @@ class ChatRepositoryHistoryTest {
         override suspend fun saveHistory(value: HistoryEntity) { rows[value.id] = value; stream.value = rows.values.toList() }
         override suspend fun insertHistoryIfMissing(value: HistoryEntity) { if (value.id !in rows) saveHistory(value) }
         override suspend fun deleteHistory(id: String) { rows.remove(id); stream.value = rows.values.toList() }
+        override suspend fun deleteHistoryGroup(chatId: String, calculationPrefix: String) {
+            val prefix = calculationPrefix.removeSuffix("%")
+            rows.keys.filter { it == chatId || it.startsWith(prefix) }.forEach(rows::remove)
+            stream.value = rows.values.toList()
+        }
     }
 
     @Test fun unfinishedConversationIsSavedAndUpdatedInOneHistoryEntry() = runBlocking {
@@ -50,6 +55,19 @@ class ChatRepositoryHistoryTest {
         repository.save(chat.copy(messages = chat.messages + ChatMessage("user", "اصلاح")))
         assertEquals(2, dao.rows.size)
         assertEquals(1, SessionJson.parseMessages(dao.rows.values.single { it.status == "unavailable" }.messagesJson).size)
+    }
+
+    @Test fun twoCalculationsBelongToOneGroupAndDeletingGroupIsAtomicAtDaoLevel() = runBlocking {
+        val dao = FakeDao()
+        val repository = ChatRepository(dao)
+        val chat = ChatSession("group-one", messages = listOf(ChatMessage("user", "۲۰۷ مدل ۱۴۰۰")))
+        repository.save(chat)
+        repository.recordAttempt(chat, PriceResult(status = "unavailable", detail = "خطا"))
+        repository.recordAttempt(chat, PriceResult(status = "unavailable", detail = "خطا"))
+        assertEquals(3, dao.rows.size)
+        assertEquals(2, dao.rows.values.count { it.id.startsWith("calc:group-one:") })
+        repository.deleteHistoryGroup("group-one")
+        assertTrue(dao.rows.isEmpty())
     }
 
     @Test fun oldLatestConversationIsPreservedWithoutOverwritingHistory() = runBlocking {
