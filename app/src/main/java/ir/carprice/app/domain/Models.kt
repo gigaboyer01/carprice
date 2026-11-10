@@ -26,7 +26,64 @@ object CarCatalog {
         CatalogCar("dignity", "دیگنیتی", "بهمن موتور", listOf("دیگنیتی", "dignity")),
         CatalogCar("shahin", "شاهین", "سایپا", listOf("شاهین")),
         CatalogCar("quick", "کوییک", "سایپا", listOf("کوییک", "quick")),
-        CatalogCar("pride", "پراید", "سایپا", listOf("پراید", "pride"))
+        CatalogCar("pride", "پراید", "سایپا", listOf("پراید", "pride")),
+        CatalogCar("peugeot_405", "پژو ۴۰۵", "ایران خودرو", listOf("پژو 405", "405", "۴۰۵")),
+        CatalogCar("kia_cerato", "کیا سراتو", "کیا", listOf("کیا سراتو", "سراتو کیا", "سراتو")),
+        CatalogCar("kia_rio", "کیا ریو", "کیا", listOf("کیا ریو", "ریو")),
+        CatalogCar("saipa_rio", "ریو سایپا", "سایپا", listOf("ریو سایپا", "ریو مونتاژ", "ریو")),
+        CatalogCar("toyota_camry", "تویوتا کمری", "تویوتا", listOf("تویوتا کمری", "کمری", "camry")),
+        CatalogCar("toyota_corolla", "تویوتا کرولا", "تویوتا", listOf("تویوتا کرولا", "کرولا", "corolla")),
+        CatalogCar("toyota_rav4", "تویوتا راو۴", "تویوتا", listOf("تویوتا راو 4", "راو4", "راو 4", "rav4")),
+        CatalogCar("toyota_prado", "تویوتا پرادو", "تویوتا", listOf("تویوتا پرادو", "پرادو", "prado")),
+        CatalogCar("toyota_landcruiser", "تویوتا لندکروزر", "تویوتا", listOf("تویوتا لندکروزر", "لندکروزر", "لند کروزر", "land cruiser")),
+        CatalogCar("hyundai_elantra", "هیوندای النترا", "هیوندای", listOf("هیوندای النترا", "النترا", "الانترا", "elantra")),
+        CatalogCar("hyundai_sonata", "هیوندای سوناتا", "هیوندای", listOf("هیوندای سوناتا", "سوناتا", "sonata")),
+        CatalogCar("hyundai_tucson", "هیوندای توسان", "هیوندای", listOf("هیوندای توسان", "توسان", "tucson")),
+        CatalogCar("hyundai_santafe", "هیوندای سانتافه", "هیوندای", listOf("هیوندای سانتافه", "سانتافه", "سانتا فه", "santafe")),
+        CatalogCar("hyundai_azera", "هیوندای آزرا", "هیوندای", listOf("هیوندای آزرا", "آزرا", "ازرا", "azera")),
+        CatalogCar("kia_sportage", "کیا اسپورتیج", "کیا", listOf("کیا اسپورتیج", "اسپورتیج", "sportage")),
+        CatalogCar("kia_sorento", "کیا سورنتو", "کیا", listOf("کیا سورنتو", "سورنتو", "sorento")),
+        CatalogCar("kia_picanto", "کیا پیکانتو", "کیا", listOf("کیا پیکانتو", "پیکانتو", "picanto")),
+        CatalogCar("kia_mohave", "کیا موهاوی", "کیا", listOf("کیا موهاوی", "موهاوی", "mohave")),
+        CatalogCar("renault_talisman", "رنو تالیسمان", "رنو", listOf("رنو تالیسمان", "تالیسمان", "talisman")),
+        CatalogCar("renault_megane", "رنو مگان", "رنو", listOf("رنو مگان", "مگان", "megane")),
+        CatalogCar("renault_sandero", "رنو ساندرو", "رنو", listOf("رنو ساندرو", "ساندرو", "sandero")),
+        CatalogCar("renault_duster", "رنو داستر", "رنو", listOf("رنو داستر", "داستر", "duster")),
+        CatalogCar("renault_koleos", "رنو کولیوس", "رنو", listOf("رنو کولیوس", "کولیوس", "koleos")),
+        CatalogCar("mazda_3", "مزدا ۳", "مزدا", listOf("مزدا 3", "مزدا سه", "mazda 3")),
+        CatalogCar("mazda_6", "مزدا ۶", "مزدا", listOf("مزدا 6", "مزدا شش", "mazda 6")),
+        CatalogCar("nissan_juke", "نیسان جوک", "نیسان", listOf("نیسان جوک", "جوک", "juke")),
+        CatalogCar("nissan_xtrail", "نیسان ایکس تریل", "نیسان", listOf("نیسان ایکس تریل", "ایکس تریل", "xtrail", "x-trail")),
+        CatalogCar("nissan_maxima", "نیسان ماکسیما", "نیسان", listOf("نیسان ماکسیما", "ماکسیما", "maxima")),
+        CatalogCar("mitsubishi_lancer", "میتسوبیشی لنسر", "میتسوبیشی", listOf("میتسوبیشی لنسر", "لنسر", "lancer")),
+        CatalogCar("mitsubishi_outlander", "میتسوبیشی اوتلندر", "میتسوبیشی", listOf("میتسوبیشی اوتلندر", "اوتلندر", "outlander")),
+        CatalogCar("suzuki_vitara", "سوزوکی ویتارا", "سوزوکی", listOf("سوزوکی ویتارا", "ویتارا", "vitara")),
+        CatalogCar("suzuki_baleno", "سوزوکی بالنو", "سوزوکی", listOf("سوزوکی بالنو", "بالنو", "baleno")),
+        CatalogCar("honda_civic", "هوندا سیویک", "هوندا", listOf("هوندا سیویک", "سیویک", "civic")),
+        CatalogCar("honda_accord", "هوندا آکورد", "هوندا", listOf("هوندا آکورد", "آکورد", "اکورد", "accord")),
+        CatalogCar("bmw_320", "بی‌ام‌و ۳۲۰", "بی ام و", listOf("بی ام و 320", "ب ام و 320", "bmw 320", "320i", "320")),
+        CatalogCar("bmw_520", "بی‌ام‌و ۵۲۰", "بی ام و", listOf("بی ام و 520", "ب ام و 520", "bmw 520", "520i", "520")),
+        CatalogCar("bmw_x1", "بی‌ام‌و X1", "بی ام و", listOf("بی ام و x1", "ب ام و x1", "bmw x1", "x1")),
+        CatalogCar("bmw_x3", "بی‌ام‌و X3", "بی ام و", listOf("بی ام و x3", "ب ام و x3", "bmw x3", "x3")),
+        CatalogCar("bmw_x5", "بی‌ام‌و X5", "بی ام و", listOf("بی ام و x5", "ب ام و x5", "bmw x5", "x5")),
+        CatalogCar("benz_c200", "مرسدس C200", "بنز", listOf("بنز c200", "مرسدس c200", "c200")),
+        CatalogCar("benz_e200", "مرسدس E200", "بنز", listOf("بنز e200", "مرسدس e200", "e200")),
+        CatalogCar("benz_e250", "مرسدس E250", "بنز", listOf("بنز e250", "مرسدس e250", "e250")),
+        CatalogCar("benz_s500", "مرسدس S500", "بنز", listOf("بنز s500", "مرسدس s500", "s500")),
+        CatalogCar("benz_cla", "مرسدس CLA", "بنز", listOf("بنز cla", "مرسدس cla", "cla")),
+        CatalogCar("chery_tiggo7", "چری تیگو ۷", "چری", listOf("چری تیگو 7", "تیگو 7", "tiggo 7", "تیگو7")),
+        CatalogCar("chery_tiggo8", "چری تیگو ۸", "چری", listOf("چری تیگو 8", "تیگو 8", "tiggo 8", "تیگو8")),
+        CatalogCar("mvm_x22", "ام‌وی‌ام X22", "ام وی ام", listOf("ام وی ام x22", "mvm x22", "x22")),
+        CatalogCar("mvm_x33", "ام‌وی‌ام X33", "ام وی ام", listOf("ام وی ام x33", "mvm x33", "x33")),
+        CatalogCar("mvm_x55", "ام‌وی‌ام X55", "ام وی ام", listOf("ام وی ام x55", "mvm x55", "x55")),
+        CatalogCar("lifan_x60", "لیفان X60", "لیفان", listOf("لیفان x60", "x60")),
+        CatalogCar("lifan_820", "لیفان ۸۲۰", "لیفان", listOf("لیفان 820", "820")),
+        CatalogCar("haima_s7", "هایما S7", "هایما", listOf("هایما s7", "s7")),
+        CatalogCar("haima_s5", "هایما S5", "هایما", listOf("هایما s5", "s5")),
+        CatalogCar("changan_cs35", "چانگان CS35", "چانگان", listOf("چانگان cs35", "cs35")),
+        CatalogCar("samand_ef7", "سمند EF7", "ایران خودرو", listOf("سمند ef7", "سمند ای اف 7", "سمند")),
+        CatalogCar("saipa_131", "پراید ۱۳۱", "سایپا", listOf("پراید 131", "131")),
+        CatalogCar("saipa_111", "پراید ۱۱۱", "سایپا", listOf("پراید 111", "111"))
     )
     fun byKey(key: String?) = cars.firstOrNull { it.key == key }
         ?: key?.takeIf { it.startsWith("search:") }?.removePrefix("search:")?.let { CatalogCar(key, it, "", listOf(it)) }
@@ -46,14 +103,32 @@ data class VehicleSpec(
     val trim: String? = null,
     val parts: Map<String, PartState> = emptyMap(),
     val overall: String? = null,
-    val notes: List<String> = emptyList()
+    val notes: List<String> = emptyList(),
+    val modelId: Int? = null,
+    val typeId: Int? = null,
+    val brandSlug: String? = null,
+    val modelSlug: String? = null,
+    val selectedModelName: String? = null,
+    val selectedBrandName: String? = null
 ) {
     val car get() = CarCatalog.byKey(carKey)
     val ready get() = car != null && year != null
-    fun title() = (car?.title ?: "خودروی نامشخص") + (year?.let { " · ${faDigits(it.toString())}" } ?: "")
+    fun title() = (selectedModelName ?: car?.title ?: "خودروی نامشخص") + (year?.let { " · ${faDigits(it.toString())}" } ?: "")
 }
 
 data class ParseResult(val spec: VehicleSpec, val changed: List<String>, val warnings: List<String> = emptyList())
+
+data class PriceChoice(
+    val kind: String,
+    val id: Int = 0,
+    val label: String,
+    val brand: String? = null,
+    val brandSlug: String? = null,
+    val modelSlug: String? = null,
+    val modelId: Int? = null,
+    val part: String? = null,
+    val value: String? = null
+)
 
 data class PriceResult(
     val low: Long? = null,
@@ -61,7 +136,8 @@ data class PriceResult(
     val source: String = "hamrah-base",
     val status: String,
     val detail: String,
-    val retrievedAt: Long = System.currentTimeMillis()
+    val retrievedAt: Long = System.currentTimeMillis(),
+    val choices: List<PriceChoice> = emptyList()
 ) {
     val available get() = status in setOf("base_only", "estimate") && low != null && high != null
 }
