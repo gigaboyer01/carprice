@@ -32,6 +32,17 @@ class ConversationInterpreterTest {
         assertEquals(1400, result.spec.year)
     }
 
+    @Test fun anEnglishBrandIsNotMisreadAsTrimAfterFailedPricing() {
+        val current = ChatSession("waiting", VehicleSpec(carKey = "peugeot_207", year = 1400),
+            listOf(ChatMessage("estimate", "نتیجه", result = PriceResult(
+                status = "needs_choice", detail = "تیپ خودرو مبهم است"
+            ))))
+        val answer = interpreter.parse("MVM مدل ۱۴۰۲", current)
+        assertNull(answer.spec.carKey)
+        assertEquals(1402, answer.spec.year)
+        assertTrue(answer.choices.size >= 3)
+    }
+
     @Test fun answeringWithEnglishBrandKeepsClickableChoices() {
         val session = ChatSession("waiting", VehicleSpec(),
             listOf(ChatMessage("assistant", "نام دقیق خودرو را بنویس؛ مثلاً پژو ۲۰۷")))
