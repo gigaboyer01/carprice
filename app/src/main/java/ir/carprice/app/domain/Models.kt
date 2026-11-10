@@ -10,7 +10,7 @@ data class CatalogCar(
 object CarCatalog {
     val cars = listOf(
         CatalogCar("kmc_j7", "کی‌ام‌سی J7", "کرمان موتور", listOf("kmc j7", "جک جی 7", "جک j7", "کی ام سی جی 7", "جی 7", "جی۷", "j7", "جی هفت")),
-        CatalogCar("kmc_x5", "کی‌ام‌سی X5", "کرمان موتور", listOf("kmc x5", "ایکس 5", "کی ام سی ایکس 5")),
+        CatalogCar("kmc_x5", "کی‌ام‌سی X5", "کرمان موتور", listOf("kmc x5", "ایکس 5", "کی ام سی ایکس 5", "کی ام سی x5", "x5")),
         CatalogCar("kmc_t9", "کی‌ام‌سی T9", "کرمان موتور", listOf("kmc t9", "کی ام سی تی 9", "تی 9", "t9")),
         CatalogCar("kmc_t8", "کی‌ام‌سی T8", "کرمان موتور", listOf("kmc t8", "کی ام سی تی 8", "تی 8", "t8")),
         CatalogCar("jac_s5", "جک S5", "جک", listOf("جک اس 5", "جک s5", "jac s5", "s5")),

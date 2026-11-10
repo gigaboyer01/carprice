@@ -23,7 +23,7 @@ internal object VehicleNameMatcher {
             if (score > 0) car to score else null
         }.sortedWith(compareByDescending<Pair<CatalogCar, Int>> { it.second }.thenBy { it.first.key })
         val top = scores.firstOrNull() ?: return Match(null)
-        val threshold = if (top.second >= 400) 24 else 35
+        val threshold = if (top.second >= 400) 12 else 35
         val alternatives = scores.filter { it.second >= top.second - threshold }.map { it.first }
         if (alternatives.size > 1) return Match(null, alternatives.take(8))
         return Match(top.first)
