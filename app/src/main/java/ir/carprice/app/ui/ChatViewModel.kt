@@ -8,6 +8,7 @@ import ir.carprice.app.data.ChatRepository
 import ir.carprice.app.data.HistoryEntity
 import ir.carprice.app.domain.*
 import ir.carprice.app.nlp.PersianCarParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,6 +82,8 @@ class ChatViewModel(
         viewModelScope.launch {
             val price = try {
                 repository.priceClient.getBasePrice(session.spec)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 PriceResult(status = "unavailable", detail = "استعلام انجام نشد: ${e.javaClass.simpleName}")
             }

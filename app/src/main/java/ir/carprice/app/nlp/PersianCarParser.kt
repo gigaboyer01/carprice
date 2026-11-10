@@ -106,21 +106,17 @@ class PersianCarParser {
             changed += "رنگ"
         }
 
-        val trim = when {
-            t.contains("اتومات") || t.contains("خودکار") -> "اتوماتیک"
-            t.contains("دنده ای") || t.contains("دستی") -> "دنده‌ای"
-            else -> null
-        }?.let { gear ->
-            buildString {
-                append(gear)
-                if ("آپشنال" in t) append(" آپشنال")
-                if ("توربو" in t) append(" توربو")
-                if ("3رادار" in t || "3 رادار" in t || "سه رادار" in t) append(" ۳ رادار")
-                if ("gt line" in t || "جی تی لاین" in t) append(" GT LINE")
-            }
-        } ?: if ("gt line" in t || "جی تی لاین" in t) "GT LINE" else null
-        if (trim != null) {
-            result = result.copy(trim = trim)
+        // A trim is a combination of independent features; a gearbox word is not required.
+        val trimParts = buildList {
+            if ("اتومات" in t || "خودکار" in t) add("اتوماتیک")
+            else if ("دنده ای" in t || "دستی" in t) add("دنده‌ای")
+            if ("آپشنال" in t) add("آپشنال")
+            if ("توربو" in t) add("توربو")
+            if ("3رادار" in t || "3 رادار" in t || "سه رادار" in t) add("۳ رادار")
+            if ("gt line" in t || "جی تی لاین" in t) add("GT LINE")
+        }
+        if (trimParts.isNotEmpty()) {
+            result = result.copy(trim = trimParts.joinToString(" "))
             changed += "تیپ"
         }
         val nextParts = result.parts.toMutableMap()
