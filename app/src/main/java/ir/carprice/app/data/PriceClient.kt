@@ -232,6 +232,7 @@ class PriceClient {
                     ?: throw ServiceException("unavailable", "تیپ انتخاب‌شده دیگر برای این خودرو و سال وجود ندارد؛ دوباره انتخاب کن.")
             } else when {
                 types.size == 1 && trim.isEmpty() -> types.single()
+                eligible.size == 1 && (parsTu5 || modifiers.isNotEmpty()) -> eligible.single()
                 matched.size == 1 -> matched.single()
                 else -> {
                     val suggestions = (matched.ifEmpty { eligible.ifEmpty { types } }).distinctBy { it.optInt("carTypeId") }
@@ -278,6 +279,8 @@ class PriceClient {
             if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
 
             if (spec.overall == "نامشخص") notes += "وضعیت بدنه نامشخص است؛ قیمت صرفاً اولیه و مبتنی بر پیش‌فرض سرویس است."
+            else if (spec.parts.isNotEmpty() && spec.overall == null) notes +=
+                "فقط وضعیت قطعات ذکرشده ارسال شد؛ برای سایر قطعات از پیش‌فرض سرویس استفاده شده است."
             PriceResult(low = low, high = high, source = "hamrah-calculator",
                 status = if (spec.overall == "نامشخص") "base_only" else "estimate",
                 detail = notes.joinToString(" "))
