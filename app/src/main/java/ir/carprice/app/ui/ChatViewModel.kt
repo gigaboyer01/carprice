@@ -76,6 +76,7 @@ class ChatViewModel(
         val session = _state.value.session
         val parsed = interpreter.parse(value, session)
         val response = when {
+            parsed.choices.isNotEmpty() -> "این نام برای چند خودرو استفاده می‌شود. خودرو را انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
             parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
             parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. نام تیپ، سال، کارکرد یا وضعیت دقیق قطعه را بنویس."
@@ -84,14 +85,66 @@ class ChatViewModel(
         val now = System.currentTimeMillis()
         val messages = session.messages + ChatMessage("user", value, now) +
             ChatMessage(
-                role = if (parsed.changed.isEmpty()) "assistant" else "spec",
+                role = if (parsed.choices.isNotEmpty()) "choice" else if (parsed.changed.isEmpty()) "assistant" else "spec",
                 text = response + if (parsed.warnings.isEmpty()) "" else "\n" + parsed.warnings.joinToString(" "),
                 at = now + 1,
-                spec = if (parsed.changed.isEmpty()) null else parsed.spec
+                spec = if (parsed.changed.isEmpty() && parsed.choices.isEmpty()) null else parsed.spec,
+                result = if (parsed.choices.isEmpty()) null else PriceResult(
+                    status = "needs_choice", detail = "برای ادامه، مدل دقیق را انتخاب کن.",
+                    choices = parsed.choices
+                )
             )
         val updated = session.copy(spec = parsed.spec, messages = messages)
         _state.update { it.copy(session = updated) }
         persist { repository.save(updated) }
+    }
+
+    /** Applies a single explicitly selected, validated option and then retries pricing. */
+    fun chooseOption(choice: PriceChoice) {
+        if (_state.value.calculating || !_state.value.loaded) return
+        val current = _state.value.session
+        val before = current.spec
+        val next: VehicleSpec = when (choice.kind) {
+            "catalog" -> before.copy(
+                carKey = choice.value ?: return,
+                modelId = null, typeId = null, brandSlug = null, modelSlug = null,
+                selectedModelName = null, selectedBrandName = null,
+                notes = before.notes.filterNot { "نام خودرو مشترک" in it }
+            )
+            "model" -> before.copy(
+                modelId = choice.modelId ?: choice.id.takeIf { it > 0 } ?: return,
+                typeId = null,
+                selectedModelName = choice.label,
+                selectedBrandName = choice.brand,
+                brandSlug = choice.brandSlug,
+                modelSlug = choice.modelSlug
+            )
+            "trim" -> before.copy(
+                typeId = choice.id.takeIf { it > 0 } ?: return,
+                trim = choice.label
+            )
+            "color" -> before.copy(color = choice.value ?: return)
+            "part" -> {
+                val old = choice.part ?: return
+                val state = before.parts[old] ?: return
+                val newName = choice.value ?: return
+                before.copy(
+                    parts = (before.parts - old) + (newName to state),
+                    notes = before.notes.filterNot { it.startsWith("محل دقیق") }
+                )
+            }
+            else -> return
+        }
+        navigationVersion++
+        val now = System.currentTimeMillis()
+        val updated = current.copy(
+            spec = next,
+            messages = current.messages + ChatMessage("user", choice.label, now) +
+                ChatMessage("assistant", "انتخاب شد: ${choice.label}", now + 1)
+        )
+        _state.update { it.copy(session = updated) }
+        persist { repository.save(updated) }
+        if (next.ready) calculate()
     }
 
     fun calculate() {
@@ -107,10 +160,10 @@ class ChatViewModel(
             } catch (e: Exception) {
                 PriceResult(status = "unavailable", detail = "استعلام انجام نشد: ${e.javaClass.simpleName}")
             }
-            val text = if (price.available) {
-                "بازه قیمت از همراه مکانیک دریافت شد. جزئیات شرایط محاسبه را بررسی کن."
-            } else {
-                "قیمت قابل ارائه نیست. ${price.detail}"
+            val text = when {
+                price.available -> "بازه قیمت از همراه مکانیک دریافت شد. جزئیات شرایط محاسبه را بررسی کن."
+                price.status == "needs_choice" -> "برای محاسبه، انتخاب دقیق‌تری لازم است."
+                else -> "قیمت قابل ارائه نیست. ${price.detail}"
             }
             val message = ChatMessage(
                 role = "estimate", text = text, at = System.currentTimeMillis(),
