@@ -118,7 +118,8 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                             isCurrentResult = message.spec == state.session.spec && index == state.session.messages.indexOfLast { it.result != null },
                             calculating = state.calculating,
                             ready = state.session.spec.ready,
-                            onCalculate = viewModel::calculate
+                            onCalculate = viewModel::calculate,
+                            onChoose = viewModel::chooseOption
                         )
                     }
                 }
@@ -241,7 +242,8 @@ private fun MessageItem(
     isCurrentResult: Boolean,
     calculating: Boolean,
     ready: Boolean,
-    onCalculate: () -> Unit
+    onCalculate: () -> Unit,
+    onChoose: (PriceChoice) -> Unit
 ) {
     val user = message.role == "user"
     Row(
@@ -284,7 +286,7 @@ private fun MessageItem(
             }
             message.result?.let { result ->
                 Spacer(Modifier.height(8.dp))
-                ResultCard(result, spec = message.spec, onCalculate = onCalculate, calculating = calculating || !isCurrentResult)
+                ResultCard(result, spec = message.spec, onCalculate = onCalculate, onChoose = onChoose, calculating = calculating || !isCurrentResult)
             }
         }
     }
@@ -392,6 +394,7 @@ private fun ResultCard(
     result: PriceResult,
     spec: VehicleSpec?,
     onCalculate: () -> Unit,
+    onChoose: (PriceChoice) -> Unit,
     calculating: Boolean
 ) {
     ElevatedCard(
@@ -400,7 +403,7 @@ private fun ResultCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(17.dp)) {
-            Text("نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(if (result.status == "needs_choice") "انتخاب مشخصات خودرو" else "نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             if (result.available) {
                 Text(if (result.status == "estimate") "بازه قیمت تخمینی · تومان" else "بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -410,7 +413,7 @@ private fun ResultCard(
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
-            } else {
+            } else if (result.status != "needs_choice") {
                 Text("قیمت در دسترس نیست", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(10.dp))
@@ -425,15 +428,35 @@ private fun ResultCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(11.dp))
-            Text(
-                "هر استعلام، با یک نسخه مستقل از چت، در تاریخچه ذخیره شده است.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            TextButton(onClick = onCalculate, enabled = !calculating && spec?.ready == true) {
-                Text("استعلام مجدد")
+            if (result.choices.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                result.choices.take(12).forEach { choice ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                            .clickable(enabled = !calculating) { onChoose(choice) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(choice.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text("انتخاب", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(11.dp))
+                Text(
+                    "هر استعلام، با یک نسخه مستقل از چت، در تاریخچه ذخیره شده است.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = onCalculate, enabled = !calculating && spec?.ready == true) {
+                    Text("استعلام مجدد")
+                }
             }
         }
     }
