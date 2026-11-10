@@ -28,7 +28,7 @@ class ConversationInterpreterTest {
         val pending = ChatSession("test", VehicleSpec(year = 1400),
             listOf(ChatMessage("assistant", "نام دقیق خودرو را بنویس؛ مثلاً پژو ۲۰۷")))
         val result = interpreter.parse("تویوتا کمری", pending)
-        assertEquals("search:تویوتا کمری", result.spec.carKey)
+        assertEquals("toyota_camry", result.spec.carKey)
         assertEquals(1400, result.spec.year)
     }
 

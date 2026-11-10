@@ -103,7 +103,7 @@ class ConversationFlowAuditTest {
 
     @Test fun unknownNewVehicleDropsOldDamageAndMileage() {
         val result = interpreter.parse("تویوتا کمری مدل ۲۰۱۷ سفید", session())
-        assertEquals("search:تویوتا کمری", result.spec.carKey)
+        assertEquals("toyota_camry", result.spec.carKey)
         assertEquals(2017, result.spec.year)
         assertNull(result.spec.mileage)
         assertTrue(result.spec.parts.isEmpty())
@@ -111,7 +111,7 @@ class ConversationFlowAuditTest {
 
     @Test fun newVehicleWithConversationalPrefixDoesNotPolluteName() {
         val result = interpreter.parse("حالا قیمت پژو ۴۰۵ مدل ۱۳۹۸", session())
-        assertEquals("search:پژو 405", result.spec.carKey)
+        assertEquals("peugeot_405", result.spec.carKey)
         assertEquals(1398, result.spec.year)
         assertNull(result.spec.mileage)
     }

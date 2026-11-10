@@ -65,7 +65,10 @@ class PersianCarParser {
         }
         if (matchedCar != null) {
             if (result.carKey != matchedCar.key) {
-                result = VehicleSpec(carKey = matchedCar.key)
+                // The user may be answering "which car?" after already giving year/kilometers.
+                // Preserve those details only when no vehicle was selected before.
+                result = if (previous.carKey == null) previous.copy(carKey = matchedCar.key)
+                else VehicleSpec(carKey = matchedCar.key)
             }
             changed += "خودرو"
         } else if (previous.carKey == null && vehicleMatch.alternatives.isEmpty()) {
