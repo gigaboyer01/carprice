@@ -116,7 +116,7 @@ data class VehicleSpec(
     fun title() = (selectedModelName ?: car?.title ?: "خودروی نامشخص") + (year?.let { " · ${faDigits(it.toString())}" } ?: "")
 }
 
-data class ParseResult(val spec: VehicleSpec, val changed: List<String>, val warnings: List<String> = emptyList())
+data class ParseResult(val spec: VehicleSpec, val changed: List<String>, val warnings: List<String> = emptyList(), val choices: List<PriceChoice> = emptyList())
 
 data class PriceChoice(
     val kind: String,

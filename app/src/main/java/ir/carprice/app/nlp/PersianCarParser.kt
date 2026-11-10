@@ -58,16 +58,17 @@ class PersianCarParser {
         }
         var result = previous
 
-        val matchedCar = CarCatalog.cars
-            .flatMap { c -> c.aliases.map { alias -> c to normalize(alias) } }
-            .filter { (_, alias) -> Regex("(?<![\\p{L}\\d])${Regex.escape(alias)}(?![\\p{L}\\d])").containsMatchIn(t) }
-            .maxByOrNull { (_, alias) -> alias.length }?.first
+        val vehicleMatch = VehicleNameMatcher.find(t)
+        val matchedCar = vehicleMatch.car
+        if (vehicleMatch.alternatives.isNotEmpty()) {
+            warnings += "نام خودرو مشترک است؛ مدل موردنظر را از گزینه‌ها انتخاب کن."
+        }
         if (matchedCar != null) {
             if (result.carKey != matchedCar.key) {
                 result = VehicleSpec(carKey = matchedCar.key)
             }
             changed += "خودرو"
-        } else if (previous.carKey == null) {
+        } else if (previous.carKey == null && vehicleMatch.alternatives.isEmpty()) {
             val name = Regex("^(.+?)\\s+(?:مدل|سال|ساخت)\\s*[:：]?\\s*\\d{2,4}").find(t)
                 ?.groupValues?.get(1)?.trim(' ', '،', ',')
             val candidate = name?.replace(Regex("^(?:(?:حالا|قیمت|ماشین|خودرو|لطفا|لطفاً|استعلام)\\s+)+"), "")
@@ -93,7 +94,7 @@ class PersianCarParser {
             }
         }
         if (y != null && (y in 1380..1406 || y in 1990..2027)) {
-            result = result.copy(year = y)
+            result = result.copy(year = y, typeId = if (result.year == y) result.typeId else null)
             changed += "سال"
         }
 
@@ -147,7 +148,7 @@ class PersianCarParser {
                 previousTrim.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
                 trimParts.filter { !previousTrim.contains(it) }.forEach { add(it) }
             }.joinToString(" ").replace(Regex("\\s+"), " ").trim()
-            result = result.copy(trim = merged)
+            result = result.copy(trim = merged, typeId = if (result.trim == merged) result.typeId else null)
             changed += "تیپ"
         }
         val nextParts = result.parts.toMutableMap()
@@ -197,7 +198,10 @@ class PersianCarParser {
             note.startsWith("محل دقیق") && nextParts.keys.none { it.contains("نامشخص") }
         }
         result = result.copy(notes = (remainingNotes + warnings).distinct().takeLast(10))
-        return ParseResult(result, changed.distinct(), warnings.distinct())
+        val choices = vehicleMatch.alternatives.map { car ->
+            PriceChoice(kind = "catalog", label = car.title, value = car.key)
+        }
+        return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
 
     private fun classify(raw: String): PartState? = when {
