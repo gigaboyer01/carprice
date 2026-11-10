@@ -14,20 +14,42 @@ class ChatRepository(private val dao: ChatDao, val priceClient: PriceClient = Pr
         ChatSession(it.id, SessionJson.parseSpec(it.specJson), SessionJson.parseMessages(it.messagesJson))
     }
 
-    suspend fun save(session: ChatSession) {
-        dao.saveConversation(
+    suspend fun preservePreviousConversation() {
+        val session = restoreLatest() ?: return
+        conversationSnapshot(session, System.currentTimeMillis())?.let { dao.insertHistoryIfMissing(it) }
+    }
+
+    private fun conversation(session: ChatSession, updatedAt: Long = System.currentTimeMillis()) =
             ConversationEntity(
                 id = session.id,
                 title = session.spec.title(),
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = updatedAt,
                 specJson = SessionJson.spec(session.spec),
                 messagesJson = SessionJson.messages(session.messages)
             )
+
+    suspend fun save(session: ChatSession) {
+        val now = System.currentTimeMillis()
+        dao.saveConversationSnapshot(conversation(session, now), conversationSnapshot(session, now))
+    }
+
+    private fun conversationSnapshot(session: ChatSession, at: Long): HistoryEntity? {
+        if (session.messages.isEmpty()) return null
+        val fallback = session.messages.firstOrNull { it.role == "user" }?.text?.take(80) ?: "گفتگو"
+        return HistoryEntity(
+            id = "chat:${session.id}",
+            title = if (session.spec.car == null) fallback else session.spec.title(),
+            summary = session.messages.lastOrNull { it.role == "user" }?.text?.take(120) ?: fallback,
+            createdAt = at,
+            specJson = SessionJson.spec(session.spec),
+            messagesJson = SessionJson.messages(session.messages),
+            status = "conversation"
         )
     }
 
     suspend fun recordAttempt(session: ChatSession, result: PriceResult) {
-        dao.saveHistory(
+        val now = System.currentTimeMillis()
+        dao.saveAttempt(conversation(session, now), requireNotNull(conversationSnapshot(session, now)),
             HistoryEntity(
                 id = UUID.randomUUID().toString(),
                 title = session.spec.title(),

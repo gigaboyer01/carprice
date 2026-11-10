@@ -40,6 +40,22 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveHistory(value: HistoryEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertHistoryIfMissing(value: HistoryEntity)
+
+    @Transaction
+    suspend fun saveConversationSnapshot(conversation: ConversationEntity, snapshot: HistoryEntity?) {
+        saveConversation(conversation)
+        if (snapshot != null) saveHistory(snapshot)
+    }
+
+    @Transaction
+    suspend fun saveAttempt(conversation: ConversationEntity, snapshot: HistoryEntity, history: HistoryEntity) {
+        saveConversation(conversation)
+        saveHistory(snapshot)
+        saveHistory(history)
+    }
+
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistory(id: String)
 }

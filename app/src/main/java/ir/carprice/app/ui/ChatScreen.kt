@@ -1,6 +1,7 @@
 package ir.carprice.app.ui
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,7 +13,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DarkMode
@@ -21,7 +22,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import ir.carprice.app.data.HistoryEntity
 import ir.carprice.app.domain.*
 import ir.carprice.app.theme.ChatInputDark
@@ -48,18 +50,22 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
     val drawer = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    LaunchedEffect(state.session.id, state.session.messages.size) {
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    LaunchedEffect(state.session.id, state.session.messages.size, imeVisible) {
         if (state.session.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.session.messages.lastIndex)
+            listState.animateScrollToItem(0)
         }
     }
 
     ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = false,
         drawerContent = {
             ModalDrawerSheet(
-                modifier = Modifier.widthIn(max = 350.dp),
+                modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(0.8f),
                 drawerContainerColor = MaterialTheme.colorScheme.background
             ) {
                 HistoryPanel(
@@ -80,6 +86,7 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
         Column(
             modifier = Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .imePadding()
                 .safeDrawingPadding()
         ) {
             ChatHeader(
@@ -98,14 +105,17 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
             } else {
                 LazyColumn(
                     state = listState,
+                    reverseLayout = true,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    itemsIndexed(state.session.messages) { index, message ->
+                    itemsIndexed(state.session.messages.asReversed()) { reversedIndex, message ->
+                        val index = state.session.messages.lastIndex - reversedIndex
                         MessageItem(
                             message = message,
                             isLatestSpec = index == state.session.messages.indexOfLast { it.role == "spec" },
+                            isCurrentResult = message.spec == state.session.spec && index == state.session.messages.indexOfLast { it.result != null },
                             calculating = state.calculating,
                             ready = state.session.spec.ready,
                             onCalculate = viewModel::calculate
@@ -153,7 +163,7 @@ private fun ChatHeader(
             )
         }
         IconButton(onClick = onNewChat) {
-            Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
+            Icon(Icons.Outlined.EditNote, contentDescription = "گفتگوی جدید")
         }
         IconButton(onClick = onTheme) {
             Icon(
@@ -162,7 +172,7 @@ private fun ChatHeader(
             )
         }
         IconButton(onClick = onHistory) {
-            Icon(Icons.Outlined.History, contentDescription = "تاریخچه محاسبه‌ها")
+            Icon(Icons.Outlined.History, contentDescription = "تاریخچه گفتگوها")
         }
     }
 }
@@ -228,6 +238,7 @@ private fun WelcomePanel(modifier: Modifier, onExample: (String) -> Unit) {
 private fun MessageItem(
     message: ChatMessage,
     isLatestSpec: Boolean,
+    isCurrentResult: Boolean,
     calculating: Boolean,
     ready: Boolean,
     onCalculate: () -> Unit
@@ -241,7 +252,7 @@ private fun MessageItem(
             modifier = Modifier.fillMaxWidth(if (user) 0.88f else 0.95f),
             horizontalAlignment = if (user) Alignment.Start else Alignment.End
         ) {
-            Surface(
+            if (message.result?.available != false) Surface(
                 color = if (user) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(
                     topStart = 21.dp, topEnd = 21.dp,
@@ -273,7 +284,7 @@ private fun MessageItem(
             }
             message.result?.let { result ->
                 Spacer(Modifier.height(8.dp))
-                ResultCard(result, spec = message.spec, onCalculate = onCalculate, calculating = calculating)
+                ResultCard(result, spec = message.spec, onCalculate = onCalculate, calculating = calculating || !isCurrentResult)
             }
         }
     }
@@ -335,7 +346,7 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: 
                 shape = RoundedCornerShape(15.dp),
                 modifier = Modifier.fillMaxWidth().height(47.dp)
             ) {
-                Text("محاسبه قیمت پایه", style = MaterialTheme.typography.labelLarge)
+                Text("محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -392,7 +403,7 @@ private fun ResultCard(
             Text("نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             if (result.available) {
-                Text("بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (result.status == "estimate") "بازه قیمت تخمینی · تومان" else "بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "${formatMoney(result.low!!)}  تا  ${formatMoney(result.high!!)}",
@@ -445,7 +456,6 @@ private fun MessageComposer(
     Column(
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .imePadding()
             .padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = 12.dp)
     ) {
         Row(
@@ -484,7 +494,7 @@ private fun MessageComposer(
                     )
             ) {
                 Icon(
-                    Icons.Outlined.Send, "ارسال پیام",
+                    Icons.AutoMirrored.Outlined.Send, "ارسال پیام",
                     tint = if (value.isNotBlank() && enabled) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(19.dp)
@@ -492,7 +502,7 @@ private fun MessageComposer(
             }
         }
         if (calculating) {
-            Text("در حال دریافت قیمت پایه...", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
+            Text("در حال دریافت قیمت...", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -510,9 +520,9 @@ private fun HistoryPanel(
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تاریخچه محاسبه‌ها", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text("تاریخچه گفتگوها", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = onNewChat) {
-                Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
+                Icon(Icons.Outlined.EditNote, contentDescription = "گفتگوی جدید")
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -543,7 +553,7 @@ private fun HistoryPanel(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "${faDigits(filtered.size.toString())} محاسبه",
+            "${faDigits(filtered.size.toString())} مورد",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -551,7 +561,7 @@ private fun HistoryPanel(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "هنوز محاسبه‌ای ذخیره نشده است.",
+                    "هنوز گفتگویی ذخیره نشده است.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

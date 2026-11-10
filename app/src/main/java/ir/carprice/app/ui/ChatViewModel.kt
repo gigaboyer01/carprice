@@ -9,11 +9,17 @@ import ir.carprice.app.data.HistoryEntity
 import ir.carprice.app.domain.*
 import ir.carprice.app.nlp.PersianCarParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 data class ChatUiState(
@@ -31,14 +37,24 @@ class ChatViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState(darkMode = preferences.getBoolean("dark", false)))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+    private val interpreter = ConversationInterpreter(parser)
+    private var navigationVersion = 0L
+
+    private fun persist(block: suspend () -> Unit) {
+        persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            writes.withLock { block() }
+        }
+    }
 
     init {
         viewModelScope.launch {
-            val latest = repository.restoreLatest()
-            _state.update { s ->
-                if (!s.loaded && latest != null) s.copy(session = latest, loaded = true)
-                else s.copy(loaded = true)
+            writes.withLock {
+                if (!preferences.getBoolean("conversation_history_migrated", false)) {
+                    repository.preservePreviousConversation()
+                    preferences.edit().putBoolean("conversation_history_migrated", true).apply()
+                }
             }
+            _state.update { it.copy(loaded = true) }
         }
         viewModelScope.launch {
             repository.observeHistory().collect { rows ->
@@ -56,10 +72,13 @@ class ChatViewModel(
     fun send(text: String) {
         val value = text.trim()
         if (value.isEmpty() || _state.value.calculating || !_state.value.loaded) return
+        navigationVersion++
         val session = _state.value.session
-        val parsed = parser.parse(value, session.spec)
+        val parsed = interpreter.parse(value, session)
         val response = when {
-            parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. مثلاً بنویس: «سراتو سایپا مدل ۹۷ اتومات آپشنال، ۸۰ هزار کار، سفید»."
+            parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
+            parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
+            parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. نام تیپ، سال، کارکرد یا وضعیت دقیق قطعه را بنویس."
             else -> "ثبت شد: ${parsed.changed.joinToString("، ")}. اطلاعات زیر را بررسی کن. برای تغییر هر بخش فقط یک پیام جدید بنویس."
         }
         val now = System.currentTimeMillis()
@@ -72,23 +91,24 @@ class ChatViewModel(
             )
         val updated = session.copy(spec = parsed.spec, messages = messages)
         _state.update { it.copy(session = updated) }
-        viewModelScope.launch { repository.save(updated) }
+        persist { repository.save(updated) }
     }
 
     fun calculate() {
         val session = _state.value.session
         if (_state.value.calculating || !session.spec.ready || !_state.value.loaded) return
+        navigationVersion++
         _state.update { it.copy(calculating = true) }
         viewModelScope.launch {
             val price = try {
-                repository.priceClient.getBasePrice(session.spec)
+                repository.priceClient.getBasePrice(session.spec, session.messages.filter { it.role == "user" }.map { it.text })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 PriceResult(status = "unavailable", detail = "استعلام انجام نشد: ${e.javaClass.simpleName}")
             }
             val text = if (price.available) {
-                "بازه قیمت پایه دریافت شد. این عدد هنوز وضعیت بدنه، رنگ و کیلومتر را اعمال نمی‌کند."
+                "بازه قیمت از همراه مکانیک دریافت شد. جزئیات شرایط محاسبه را بررسی کن."
             } else {
                 "قیمت قابل ارائه نیست. ${price.detail}"
             }
@@ -99,29 +119,31 @@ class ChatViewModel(
             val updated = session.copy(messages = session.messages + message)
             _state.update { it.copy(session = updated, calculating = false) }
             // Always snapshot each calculation attempt: even unsuccessful attempts are auditable.
-            repository.save(updated)
-            repository.recordAttempt(updated, price)
+            persist { repository.recordAttempt(updated, price) }
         }
     }
 
     fun newChat() {
-        if (_state.value.calculating) return
+        if (_state.value.calculating || !_state.value.loaded) return
+        navigationVersion++
         val session = ChatSession(UUID.randomUUID().toString())
         _state.update { it.copy(session = session) }
-        viewModelScope.launch { repository.save(session) }
+        persist { repository.save(session) }
     }
 
     fun openHistory(id: String) {
-        if (_state.value.calculating) return
+        if (_state.value.calculating || !_state.value.loaded) return
+        val version = ++navigationVersion
         viewModelScope.launch {
             val copy = repository.reopenHistory(id) ?: return@launch
+            if (version != navigationVersion || _state.value.calculating) return@launch
             _state.update { it.copy(session = copy) }
-            repository.save(copy)
         }
     }
 
     fun deleteHistory(id: String) {
-        viewModelScope.launch { repository.deleteHistory(id) }
+        navigationVersion++
+        persist { repository.deleteHistory(id) }
     }
 
     class Factory(
@@ -131,5 +153,10 @@ class ChatViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             ChatViewModel(repository, preferences) as T
+    }
+
+    private companion object {
+        val writes = Mutex()
+        val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

@@ -17,7 +17,7 @@ object CarCatalog {
         CatalogCar("jac_s3", "جک S3", "جک", listOf("جک اس 3", "جک s3", "jac s3")),
         CatalogCar("peugeot_207", "پژو ۲۰۷", "ایران خودرو", listOf("پژو 207", "207", "۲۰۷")),
         CatalogCar("peugeot_206", "پژو ۲۰۶", "ایران خودرو", listOf("پژو 206", "206", "۲۰۶")),
-        CatalogCar("peugeot_pars", "پژو پارس", "ایران خودرو", listOf("پژو پارس", "پارس سال")),
+        CatalogCar("peugeot_pars", "پژو پارس", "ایران خودرو", listOf("پژو پارس", "پارس سال", "پارس")),
         CatalogCar("tara", "تارا", "ایران خودرو", listOf("تارا", "tara")),
         CatalogCar("dena", "دنا پلاس", "ایران خودرو", listOf("دنا پلاس", "دناپلاس")),
         CatalogCar("saipa_cerato", "سراتو سایپا", "سایپا", listOf("سراتو سایپا", "سراتو مونتاژ", "سراتو")),
@@ -29,6 +29,7 @@ object CarCatalog {
         CatalogCar("pride", "پراید", "سایپا", listOf("پراید", "pride"))
     )
     fun byKey(key: String?) = cars.firstOrNull { it.key == key }
+        ?: key?.takeIf { it.startsWith("search:") }?.removePrefix("search:")?.let { CatalogCar(key, it, "", listOf(it)) }
 }
 
 enum class PartState(val label: String) {
@@ -62,7 +63,7 @@ data class PriceResult(
     val detail: String,
     val retrievedAt: Long = System.currentTimeMillis()
 ) {
-    val available get() = status == "base_only" && low != null && high != null
+    val available get() = status in setOf("base_only", "estimate") && low != null && high != null
 }
 
 data class ChatMessage(

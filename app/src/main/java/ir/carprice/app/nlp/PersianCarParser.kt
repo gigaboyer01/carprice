@@ -53,6 +53,9 @@ class PersianCarParser {
         val t = normalize(message)
         val changed = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
+            warnings += "این وضعیت در محاسبه خودکار معادل تأییدشده ندارد."
+        }
         var result = previous
 
         val matchedCar = CarCatalog.cars
@@ -64,11 +67,24 @@ class PersianCarParser {
                 result = VehicleSpec(carKey = matchedCar.key)
             }
             changed += "خودرو"
+        } else if (previous.carKey == null) {
+            val name = Regex("^(.+?)\\s+(?:مدل|سال|ساخت)\\s*[:：]?\\s*\\d{2,4}").find(t)
+                ?.groupValues?.get(1)?.trim(' ', '،', ',')
+            val candidate = name?.replace(Regex("^(?:(?:حالا|قیمت|ماشین|خودرو|لطفا|لطفاً|استعلام)\\s+)+"), "")
+            if (!candidate.isNullOrBlank() && candidate.length in 2..80) {
+                result = VehicleSpec(carKey = "search:$candidate")
+                changed += "خودرو"
+            }
         }
 
         val explicitYear = Regex("(?:مدل|سال|ساخت)\\s*[:：]?\\s*(\\d{2,4})").find(t)?.groupValues?.get(1)
-        val fullYear = Regex("(?<!\\d)(13[89]\\d|140[0-6]|19\\d{2}|20[0-2]\\d)(?!\\d)").find(t)?.value
-        val shortYear = Regex("(?<!\\d)(9\\d|0[0-6])(?!\\d)").find(t)?.value
+        val yearContext = explicitYear != null || matchedCar != null || Regex("^\\d{2,4}$").matches(t)
+        val fullYear = if (yearContext) Regex("(?<!\\d)(13[89]\\d|140[0-6]|19\\d{2}|20[0-2]\\d)(?!\\d)")
+            .findAll(t).firstOrNull { match ->
+                !Regex("^\\s*(?:هزار|میلیون|کیلومتر|کار|تا)(?![\\p{L}])").containsMatchIn(t.substring(match.range.last + 1)) &&
+                    !Regex("(?:کارکرد|کیلومتر)\\s*[:=]?\\s*$").containsMatchIn(t.substring(0, match.range.first))
+            }?.value else null
+        val shortYear = if (Regex("^(9\\d|0[0-6])$").matches(t)) t else null
         val y = (explicitYear ?: fullYear ?: shortYear)?.toIntOrNull()?.let {
             when {
                 it in 80..99 -> it + 1300
@@ -91,8 +107,9 @@ class PersianCarParser {
             val factor = when (it.groupValues[2]) { "هزار" -> 1_000L; "میلیون" -> 1_000_000L; else -> 1L }
             base?.takeIf { n -> n <= 2_000_000L / factor }?.times(factor)
         }
+        if (kmMatch != null && km == null) warnings += "کارکرد نامعتبر است؛ کارکرد دقیق را دوباره بنویس."
         if (km != null) {
-            result = result.copy(mileage = km)
+            result = result.copy(mileage = km, notes = result.notes.filterNot { it.startsWith("کارکرد نامعتبر") })
             changed += "کارکرد"
         }
 
@@ -108,15 +125,29 @@ class PersianCarParser {
 
         // A trim is a combination of independent features; a gearbox word is not required.
         val trimParts = buildList {
-            if ("اتومات" in t || "خودکار" in t) add("اتوماتیک")
+            if ("اتومات" in t || "خودکار" in t || Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic)(?![\\p{L}\\d])").containsMatchIn(t)) add("اتوماتیک")
             else if ("دنده ای" in t || "دستی" in t) add("دنده‌ای")
+            if (Regex("(?<![\\p{L}\\d])(?:پانا|پانوراما|پاناروما|panorama|panoramic)(?![\\p{L}\\d])").containsMatchIn(t)) add("پانوراما")
             if ("آپشنال" in t) add("آپشنال")
             if ("توربو" in t) add("توربو")
             if ("3رادار" in t || "3 رادار" in t || "سه رادار" in t) add("۳ رادار")
             if ("gt line" in t || "جی تی لاین" in t) add("GT LINE")
+            if (Regex("(?<![a-z])glx(?![a-z])").containsMatchIn(t)) add("GLX")
+            if (Regex("(?<![a-z0-9])tu5p(?![a-z0-9])").containsMatchIn(t)) add("TU5P")
+            if (Regex("(?<![a-z0-9])tu5(?![a-z0-9])|(?<![\\p{L}])تی\\s*یو\\s*5(?!\\d)").containsMatchIn(t)) add("TU5")
+            if (Regex("(?<![a-z0-9])esp(?![a-z0-9])").containsMatchIn(t)) add("ESP")
+            if ("دوگانه" in t || "گازسوز" in t || "گاز سوز" in t) add("دوگانه سوز")
         }
         if (trimParts.isNotEmpty()) {
-            result = result.copy(trim = trimParts.joinToString(" "))
+            var previousTrim = result.trim.orEmpty()
+            if (trimParts.any { it == "اتوماتیک" || it == "دنده‌ای" }) {
+                previousTrim = previousTrim.replace(Regex("اتوماتیک|دنده[‌ ]?ای"), " ")
+            }
+            val merged = buildList {
+                previousTrim.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                trimParts.filter { !previousTrim.contains(it) }.forEach { add(it) }
+            }.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+            result = result.copy(trim = merged)
             changed += "تیپ"
         }
         val nextParts = result.parts.toMutableMap()
@@ -146,6 +177,12 @@ class PersianCarParser {
                 val local = statuses.firstOrNull { it.start >= hit.end && it.start < nextStart }
                 val status = local ?: statuses.singleOrNull()
                 if (status != null) {
+                    if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
+                        nextParts.remove("گلگیر (محل نامشخص)")
+                        if (hit.name.endsWith("چپ")) nextParts.remove("گلگیر چپ (محل نامشخص)")
+                        if (hit.name.endsWith("راست")) nextParts.remove("گلگیر راست (محل نامشخص)")
+                    }
+                    if (hit.name.startsWith("شاسی") && "نامشخص" !in hit.name) nextParts.remove("شاسی (محل نامشخص)")
                     nextParts[hit.name] = status.state
                     changed += "وضعیت بدنه"
                     if ("نامشخص" in hit.name) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
@@ -156,7 +193,10 @@ class PersianCarParser {
             }
         }
         if (nextParts != previous.parts) result = result.copy(parts = nextParts)
-        if (warnings.isNotEmpty()) result = result.copy(notes = (result.notes + warnings).distinct().takeLast(10))
+        val remainingNotes = result.notes.filterNot { note ->
+            note.startsWith("محل دقیق") && nextParts.keys.none { it.contains("نامشخص") }
+        }
+        result = result.copy(notes = (remainingNotes + warnings).distinct().takeLast(10))
         return ParseResult(result, changed.distinct(), warnings.distinct())
     }
 

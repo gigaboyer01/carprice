@@ -1,78 +1,237 @@
 package ir.carprice.app.data
 
+import ir.carprice.app.domain.PartState
 import ir.carprice.app.domain.PriceResult
 import ir.carprice.app.domain.VehicleSpec
+import ir.carprice.app.nlp.PersianCarParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.io.Reader
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.net.URL
 
-/**
- * Requests ONLY the verified base-price endpoint. Mileage/paint/color MUST NOT be
- * interpreted as supported API parameters until their exact contracts are verified.
- */
+internal fun readBounded(reader: Reader, limit: Int): String? {
+    val buffer = CharArray(4096)
+    val result = StringBuilder()
+    while (true) {
+        val count = reader.read(buffer)
+        if (count < 0) return result.toString()
+        if (count > limit - result.length) return null
+        result.append(buffer, 0, count)
+    }
+}
+
+private class ServiceException(val status: String, override val message: String) : Exception(message)
+
 class PriceClient {
-    suspend fun getBasePrice(spec: VehicleSpec): PriceResult = withContext(Dispatchers.IO) {
-        val carTypeId = when {
-            spec.carKey == "saipa_cerato" && spec.year == 1397 &&
-                spec.trim?.contains("اتوماتیک") == true &&
-                spec.trim.contains("آپشنال") -> 1206
-            spec.carKey == "kia_optima" && spec.year == 2017 &&
-                spec.trim?.contains("۳ رادار") == true &&
-                spec.trim.contains("GT LINE") -> 1075
-            else -> null
-        }
-        if (carTypeId == null || spec.year == null) return@withContext PriceResult(
-            status = "unavailable",
-            detail = "برای این تیپ و سال، شناسه معتبر API هنوز ثبت نشده است؛ قیمتی ساخته نمی‌شود."
-        )
-        val url = URL("https://www.hamrah-mechanic.com/api/v1/price/newpricecalculation/raw-price?carTypeId=$carTypeId&year=${spec.year}")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 15_000
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("Accept-Language", "fa-IR,fa;q=0.9")
+    private val base = "https://www.hamrah-mechanic.com"
+    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun norm(value: String) = PersianCarParser.normalize(value)
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
+    private fun normalizeTrim(value: String, carKey: String?): String {
+        var normalized = norm(value)
+            .replace(Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic|اتومات)(?![\\p{L}\\d])"), "اتوماتیک")
+            .replace(Regex("(?<![\\p{L}\\d])(?:پانا|پاناروما|panorama|panoramic)(?![\\p{L}\\d])"), "پانوراما")
+        if (carKey == "peugeot_207") normalized = normalized.replace("پانوراما", "سقف شیشه ای")
+        return normalized
+    }
+
+    private fun fetch(path: String, limit: Int = 2_000_000): String {
+        val connection = URL(base + path).openConnection() as HttpURLConnection
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("Accept", "application/json, text/html")
         try {
-            val http = connection.responseCode
-            if (http != 200) return@withContext PriceResult(
-                status = "http_error",
-                detail = when (http) {
-                    403 -> "دسترسی به سرویس قیمت‌گذاری محدود شده است (403)."
-                    404 -> "تیپ یا سال موردنظر در سرویس یافت نشد (404)."
-                    429 -> "تعداد درخواست‌ها زیاد است؛ بعداً دوباره تلاش کنید (429)."
-                    in 500..599 -> "سرویس قیمت‌گذاری موقتاً در دسترس نیست ($http)."
-                    else -> "سرویس درخواست را نپذیرفت ($http)."
-                }
-            )
-            val text = connection.inputStream.bufferedReader().use { it.readText() }
-            if (text.length > 100_000) return@withContext PriceResult(
-                status = "bad_response", detail = "پاسخ سرویس بزرگ‌تر از حد انتظار بود."
-            )
-            val body = JSONObject(text)
-            val result = body.optJSONObject("data")?.optJSONObject("result")
-            if (!body.optBoolean("isSuccess") || body.optInt("apiResultCode", -1) != 0 || result == null) {
-                return@withContext PriceResult(
-                    status = "api_error",
-                    detail = body.optString("message", "سرویس درخواست را رد کرد.")
-                )
+            val code = connection.responseCode
+            if (code != 200) throw ServiceException("http_error", when (code) {
+                403 -> "دسترسی به سرویس قیمت‌گذاری محدود شده است (403)."
+                404 -> "اطلاعات خودرو در سرویس پیدا نشد (404)."
+                429 -> "تعداد درخواست‌ها زیاد است؛ بعداً دوباره تلاش کنید (429)."
+                in 500..599 -> "سرویس قیمت‌گذاری موقتاً در دسترس نیست ($code)."
+                else -> "سرویس درخواست را نپذیرفت ($code)."
+            })
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { readBounded(it, limit) }
+                ?: throw ServiceException("bad_response", "پاسخ سرویس بزرگ‌تر از حد انتظار بود.")
+        } finally { connection.disconnect() }
+    }
+
+    private fun items(array: JSONArray?): List<JSONObject> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+
+    suspend fun getBasePrice(spec: VehicleSpec, messages: List<String> = emptyList()): PriceResult = withContext(Dispatchers.IO) {
+        try {
+            val car = spec.car ?: throw ServiceException("unavailable", "نام خودرو را مشخص کنید.")
+            val year = spec.year ?: throw ServiceException("unavailable", "سال ساخت خودرو را مشخص کنید.")
+            if (spec.notes.isNotEmpty()) throw ServiceException("unavailable", "جزئیات خودرو نیاز به بررسی دارد: " + spec.notes.joinToString(" "))
+            val unsupported = spec.parts.filter { (name, state) ->
+                (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
+                    state == PartState.HIT || state == PartState.REPAIRED
             }
-            val low = result.optLong("priceDown")
-            val high = result.optLong("priceUp")
-            if (low <= 0 || high < low) return@withContext PriceResult(
-                status = "bad_response", detail = "بازه قیمت دریافتی معتبر نیست."
-            )
-            PriceResult(
-                low = low, high = high, status = "base_only",
-                detail = "بازه قیمت پایه همراه مکانیک؛ کارکرد، رنگ و آسیب قطعات در این درخواست لحاظ نشده‌اند."
-            )
-        } catch (e: java.io.IOException) {
+            if (unsupported.isNotEmpty() || spec.overall?.contains("دوررنگ") == true) {
+                throw ServiceException("unavailable", "سرویس برای این وضعیت‌ها پارامتر تأییدشده ندارد: " +
+                    (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") })).joinToString("، ") +
+                    ". وضعیت دقیق قطعات را به صورت رنگ‌شده یا تعویض‌شده مشخص کنید.")
+            }
+            val query = when (spec.carKey) {
+                "kmc_j7" -> "J7"
+                "kmc_x5" -> "X5"
+                "kmc_t9" -> "T9"
+                "kmc_t8" -> "T8"
+                "jac_s5" -> "S5"
+                "jac_s3" -> "S3"
+                else -> car.title
+            }
+            val normalizedQuery = norm(query)
+            val modelMention = messages.asReversed().firstOrNull { norm(it).contains(normalizedQuery) }.orEmpty()
+            val contextBeforeModel = norm(modelMention).substringBefore(normalizedQuery, "").trim()
+                .takeIf { it.length in 2..40 }
+            val searchTerms = (listOf(query) + normalizedQuery.split(" ").filter { it.length >= 2 }.reversed() + listOfNotNull(contextBeforeModel))
+                .distinct().take(6)
+            var models = emptyList<JSONObject>()
+            var exact = emptyList<JSONObject>()
+            for (term in searchTerms) {
+                val search = JSONObject(fetch("/api/v1/car/brand-model-search?search=" + encode(term)))
+                if (search.optInt("status", 0) != 0) throw ServiceException("api_error", search.optString("message", "جستجوی خودرو ناموفق بود."))
+                models = (models + items(search.optJSONObject("result")?.optJSONArray("models")))
+                    .distinctBy { it.optInt("modelId") }
+                exact = models.filter {
+                    val modelName = norm(it.optString("modelName"))
+                    val brandName = norm(it.optString("brandName"))
+                    modelName == normalizedQuery || (modelName.isNotBlank() && brandName.isNotBlank() &&
+                        normalizedQuery.endsWith(" $modelName") && normalizedQuery.contains(brandName))
+                }
+                if (exact.isNotEmpty()) break
+            }
+            var candidates = if (exact.isNotEmpty()) exact else models
+            val context = norm(modelMention + " " + when {
+                spec.carKey?.startsWith("kmc_") == true -> "کی ام سی"
+                spec.carKey?.startsWith("jac_") == true -> "جک"
+                else -> car.brand
+            })
+            if (candidates.size > 1) {
+                val byBrand = candidates.filter { val brandName = norm(it.optString("brandName")); brandName.length > 1 && context.contains(brandName) }
+                if (byBrand.size == 1) candidates = byBrand
+            }
+            if (candidates.size != 1) throw ServiceException("unavailable",
+                if (candidates.isEmpty()) "این خودرو در فهرست سرویس پیدا نشد؛ نام دقیق مدل را بنویسید."
+                else "مدل خودرو مبهم است. نام دقیق یکی از این موارد را بنویسید: " +
+                    candidates.take(12).joinToString("، ") { it.optString("brandName").trim() + " " + it.optString("modelName").trim() })
+            if (exact.isEmpty()) throw ServiceException("unavailable", "مدل خودرو مبهم است. نام دقیق خودرو را تأیید کنید: " +
+                candidates.single().optString("brandName").trim() + " " + candidates.single().optString("modelName").trim())
+            val model = candidates.single()
+            val id = model.optInt("modelId")
+            if (id <= 0) throw ServiceException("bad_response", "شناسه مدل در پاسخ سرویس معتبر نیست.")
+            val typesResponse = JSONObject(fetch("/api/v1/common/carbrandsnew/getcartypenew/PriceFeature?modelId=[$id]&year=[$year]"))
+            if (!typesResponse.optBoolean("isSuccess", false)) throw ServiceException("api_error", typesResponse.optString("message", "دریافت تیپ‌ها ناموفق بود."))
+            val types = items(typesResponse.optJSONObject("data")?.optJSONArray("result")).filter {
+                it.optInt("carTypeId") > 0 && (it.optInt("carYear") == year || it.optInt("carYear") == 0)
+            }
+            if (types.isEmpty()) throw ServiceException("unavailable", "برای این مدل و سال تیپی در سرویس پیدا نشد.")
+            var trim = normalizeTrim(spec.trim.orEmpty(), spec.carKey)
+            val parsTu5 = spec.carKey == "peugeot_pars" && Regex("(?<![a-z0-9])tu5(?![a-z0-9])").containsMatchIn(trim)
+            if (parsTu5) {
+                trim = trim.replace(Regex("(?<![a-z0-9])tu5(?![a-z0-9])"), " ")
+                    .replace("دنده ای", "lx").replace(Regex("\\s+"), " ").trim()
+            }
+            val lastMessage = normalizeTrim(messages.lastOrNull().orEmpty(), spec.carKey)
+            val featureText = "$lastMessage $trim"
+            val modifiers = listOf("سقف شیشه ای", "پانوراما", "صندوقدار", "نیمه فول", "فول", "توربو", "آپشنال", "دوگانه", "tu5p", "esp")
+                .filter { featureText.contains(it) && !(it == "فول" && featureText.contains("نیمه فول")) }
+            fun typeName(type: JSONObject) = normalizeTrim(type.optString("carTypeName"), spec.carKey)
+            val eligible = types.filter { type ->
+                val name = typeName(type)
+                modifiers.all { name.contains(it) } && (!parsTu5 || name == "اتوماتیک" || name == "lx" || name.startsWith("lx "))
+            }
+            val exactType = eligible.filter { trim.isNotEmpty() && typeName(it) == trim }
+            val literal = eligible.filter { val n = typeName(it); n.isNotEmpty() && lastMessage.contains(n) }
+            val features = eligible.filter { type ->
+                trim.isNotEmpty() && trim.split(" ").filter { it.length > 1 }.all { typeName(type).contains(it) }
+            }
+            val matched = when {
+                exactType.isNotEmpty() -> exactType
+                literal.isNotEmpty() -> literal.filter { typeName(it).length == literal.maxOf { t -> typeName(t).length } }
+                else -> features
+            }
+            val autoSelect = spec.trim.isNullOrBlank() && modifiers.isEmpty() && matched.isEmpty()
+            val baseType = if (autoSelect) {
+                val plain = eligible.filter { typeName(it) in setOf("معمولی", "پایه", "استاندارد", "ساده", "دنده ای") }
+                when {
+                    plain.size == 1 -> plain.single()
+                    id == 75 -> eligible.singleOrNull { typeName(it) == "glx" }
+                    id == 74 -> eligible.singleOrNull { typeName(it).startsWith("دنده ای نیمه فول") }
+                    else -> null
+                }
+            } else null
+            val type = when {
+                eligible.size == 1 && (types.size == 1 || parsTu5) && (trim.isEmpty() || matched.isNotEmpty()) -> eligible.single()
+                matched.size == 1 -> matched.single()
+                baseType != null -> baseType
+                else -> throw ServiceException("unavailable", "تیپ خودرو مبهم است. نام دقیق یکی از این تیپ‌ها را در پیام بعدی بنویسید: " +
+                    (matched.ifEmpty { eligible.ifEmpty { types } }).take(15).joinToString("، ") { it.optString("carTypeName") })
+            }
+            val brand = model.optString("brandEnglishName")
+            val modelSlug = model.optString("modelEnglishName")
+            if (brand.isBlank() || modelSlug.isBlank()) throw ServiceException("bad_response", "نشانی مدل در پاسخ سرویس ناقص است.")
+            val colored = spec.parts.filterValues { it == PartState.PAINTED }.keys.mapNotNull { partNames[it] }
+            val replaced = spec.parts.filterValues { it == PartState.REPLACED }.keys.mapNotNull { partNames[it] }
+            val params = mutableListOf<String>()
+            spec.mileage?.let { params += "kilometer=$it" }
+            spec.color?.let { colorNames[it]?.let { color -> params += "clr=$color" } }
+            if (colored.isNotEmpty()) params += "bodycondition=" + colored.joinToString(",")
+            if (replaced.isNotEmpty()) params += "replacedparts=" + replaced.joinToString(",")
+            if (colored.isEmpty() && replaced.isEmpty() && spec.overall?.contains("بدنه بدون رنگ") == true) params += "bodycondition=WithoutColor"
+            val path = "/carprice/${encode(brand)}/${encode(modelSlug)}/$year/${type.optInt("carTypeId")}/" +
+                if (params.isEmpty()) "" else "?" + params.joinToString("&")
+            val html = fetch(path)
+            val json = Regex("<script[^>]*id=[\"']__NEXT_DATA__[\"'][^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL))
+                .find(html)?.groupValues?.get(1) ?: throw ServiceException("bad_response", "پاسخ محاسبهٔ سرویس قابل خواندن نیست.")
+            val page = JSONObject(json).optJSONObject("props")?.optJSONObject("pageProps")
+                ?: throw ServiceException("bad_response", "اطلاعات محاسبه در پاسخ سرویس وجود ندارد.")
+            if (page.optString("typeId") != type.optInt("carTypeId").toString() ||
+                (spec.mileage != null && page.optString("kilometer") != spec.mileage.toString()) ||
+                (spec.color != null && colorNames[spec.color] != null && page.optString("color") != colorNames[spec.color]) ||
+                (colored.isNotEmpty() && !itemsAsStrings(page.optJSONArray("coloredBodyTypes")).containsAll(colored)) ||
+                (replaced.isNotEmpty() && !itemsAsStrings(page.optJSONArray("changedBodyTypes")).containsAll(replaced)))
+                throw ServiceException("bad_response", "سرویس مشخصات ارسال‌شده را تأیید نکرد؛ قیمت نمایش داده نمی‌شود.")
+            val price = page.optJSONObject("price") ?: throw ServiceException("unavailable", "سرویس برای این مشخصات قیمت برنگرداند.")
+            val low = price.optLong("priceDown")
+            val high = price.optLong("priceUp")
+            if (low <= 0 || high < low || price.optInt("year") != year || price.optInt("carModelId") != id)
+                throw ServiceException("bad_response", "قیمت یا مشخصات دریافتی از سرویس معتبر نیست.")
+            val notes = mutableListOf("خودرو: ${model.optString("brandName").trim()} ${model.optString("modelName").trim()}، تیپ: ${type.optString("carTypeName")}، سال: $year.")
+            if (autoSelect) notes += "تیپ به‌طور خودکار انتخاب شد؛ آن را بررسی کنید."
+            if (spec.mileage == null) notes += "کارکرد مشخص نشده؛ مبنای پیش‌فرض سرویس ${page.optLong("defaultKilometer")} کیلومتر است."
+            if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
+            else if (!colorNames.containsKey(spec.color)) notes += "رنگ «${spec.color}» در گزینه‌های سرویس معادل دقیق ندارد و لحاظ نشده است."
+            if (spec.parts.isEmpty() && spec.overall == null) notes += "وضعیت بدنه مشخص نشده و پیش‌فرض سرویس استفاده شده است."
+            PriceResult(low = low, high = high, source = "hamrah-calculator", status = "estimate", detail = notes.joinToString(" "))
+        } catch (e: ServiceException) {
+            PriceResult(status = e.status, detail = e.message)
+        } catch (_: SocketTimeoutException) {
+            PriceResult(status = "network_error", detail = "زمان پاسخ سرویس تمام شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.")
+        } catch (e: IOException) {
             PriceResult(status = "network_error", detail = "ارتباط با همراه مکانیک برقرار نشد: ${e.javaClass.simpleName}")
         } catch (_: org.json.JSONException) {
             PriceResult(status = "bad_response", detail = "ساختار پاسخ سرویس قابل خواندن نیست.")
-        } finally {
-            connection.disconnect()
         }
+    }
+
+    private companion object {
+        fun itemsAsStrings(array: JSONArray?): List<String> =
+            if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }
+        val partNames = mapOf(
+            "کاپوت" to "Hood", "صندوق" to "Trunk", "سقف" to "Roof",
+            "درب جلو چپ" to "DoorFrontLeft", "درب عقب چپ" to "DoorBackLeft",
+            "درب جلو راست" to "DoorFrontRight", "درب عقب راست" to "DoorBackRight",
+            "گلگیر جلو چپ" to "FenderFrontLeft", "گلگیر عقب چپ" to "FenderBackLeft",
+            "گلگیر جلو راست" to "FenderFrontRight", "گلگیر عقب راست" to "FenderBackRight"
+        )
+        val colorNames = mapOf("سفید" to "ColorWhite", "مشکی" to "ColorBlack", "قرمز" to "ColorRed",
+            "نقره‌ای" to "ColorSilver", "نوک‌مدادی" to "ColorGray")
     }
 }

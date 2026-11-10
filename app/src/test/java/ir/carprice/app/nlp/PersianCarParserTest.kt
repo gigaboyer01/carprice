@@ -8,6 +8,13 @@ import org.junit.Test
 class PersianCarParserTest {
     private val parser = PersianCarParser()
 
+    @Test fun preservesUnknownModelForServiceLookup() {
+        val result = parser.parse("تویوتا کمری مدل ۲۰۱۷، سفید، ۸۰ هزار کار")
+        assertEquals("search:تویوتا کمری", result.spec.carKey)
+        assertEquals(2017, result.spec.year)
+        assertEquals(80000L, result.spec.mileage)
+    }
+
     @Test fun extractsPersianNumbersAndCar() {
         val r = parser.parse("جک جی ۷ مدل ۱۴۰۲ سفید، ۴۵ هزار کار، گلگیر جلو چپ رنگ")
         assertEquals("kmc_j7", r.spec.carKey)
