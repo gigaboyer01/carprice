@@ -114,13 +114,25 @@ class PersianCarParser {
             changed += "کارکرد"
         }
 
-        val color = colorAliases.firstOrNull { (_, aliases) ->
-            aliases.any { alias ->
-                Regex("(?<![\\p{L}])${Regex.escape(normalize(alias))}(?![\\p{L}])").containsMatchIn(t)
+        // Prefer the LAST asserted color. "سفید نیست، مشکیه" must become black,
+        // never white simply because "سفید" appears first in the dictionary.
+        data class ColorHit(val canonical: String, val index: Int, val length: Int, val negated: Boolean)
+        val colorHits = colorAliases.flatMap { (canonical, aliases) ->
+            aliases.flatMap { alias ->
+                val pattern = Regex("(?<![\\p{L}])${Regex.escape(normalize(alias))}(?:ه)?(?![\\p{L}])")
+                pattern.findAll(t).map { match ->
+                    val tail = t.substring(match.range.last + 1).trimStart()
+                    ColorHit(canonical, match.range.first, match.value.length,
+                        Regex("^(?:نیست|نبود|نه|نباشه|نمیباشد|نمی باشد)(?![\\p{L}])").containsMatchIn(tail))
+                }.toList()
             }
-        }?.first
-        if (color != null) {
-            result = result.copy(color = color)
+        }.sortedWith(compareByDescending<ColorHit> { it.index }.thenByDescending { it.length })
+        val assertedColor = colorHits.firstOrNull { !it.negated }?.canonical
+        if (assertedColor != null) {
+            result = result.copy(color = assertedColor)
+            changed += "رنگ"
+        } else if (colorHits.any { it.negated && it.canonical == result.color }) {
+            result = result.copy(color = null)
             changed += "رنگ"
         }
 
