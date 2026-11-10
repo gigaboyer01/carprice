@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** Explicit, versioned local JSON for immutable history snapshots. */
 object SessionJson {
     fun spec(value: VehicleSpec): String = JSONObject().apply {
-        put("version", 1)
+        put("version", 2)
         put("carKey", value.carKey ?: JSONObject.NULL)
         put("year", value.year ?: JSONObject.NULL)
         put("mileage", value.mileage ?: JSONObject.NULL)
@@ -16,6 +16,12 @@ object SessionJson {
         put("overall", value.overall ?: JSONObject.NULL)
         put("parts", JSONObject().also { obj -> value.parts.forEach { (key, state) -> obj.put(key, state.name) } })
         put("notes", JSONArray(value.notes))
+        put("modelId", value.modelId ?: JSONObject.NULL)
+        put("typeId", value.typeId ?: JSONObject.NULL)
+        put("brandSlug", value.brandSlug ?: JSONObject.NULL)
+        put("modelSlug", value.modelSlug ?: JSONObject.NULL)
+        put("selectedModelName", value.selectedModelName ?: JSONObject.NULL)
+        put("selectedBrandName", value.selectedBrandName ?: JSONObject.NULL)
     }.toString()
 
     fun parseSpec(data: String): VehicleSpec = try {
@@ -35,7 +41,13 @@ object SessionJson {
             trim = obj.optString("trim").takeIf { it.isNotBlank() && it != "null" },
             parts = parts,
             overall = obj.optString("overall").takeIf { it.isNotBlank() && it != "null" },
-            notes = notes
+            notes = notes,
+            modelId = if (obj.isNull("modelId") || !obj.has("modelId")) null else obj.optInt("modelId"),
+            typeId = if (obj.isNull("typeId") || !obj.has("typeId")) null else obj.optInt("typeId"),
+            brandSlug = obj.optString("brandSlug").takeIf { it.isNotBlank() && it != "null" },
+            modelSlug = obj.optString("modelSlug").takeIf { it.isNotBlank() && it != "null" },
+            selectedModelName = obj.optString("selectedModelName").takeIf { it.isNotBlank() && it != "null" },
+            selectedBrandName = obj.optString("selectedBrandName").takeIf { it.isNotBlank() && it != "null" }
         )
     } catch (_: Exception) { VehicleSpec() }
 
@@ -50,6 +62,19 @@ object SessionJson {
                 put("status", p.status)
                 put("detail", p.detail)
                 put("retrievedAt", p.retrievedAt)
+                put("choices", JSONArray().apply { p.choices.forEach { choice ->
+                    put(JSONObject().apply {
+                        put("kind", choice.kind)
+                        put("id", choice.id)
+                        put("label", choice.label)
+                        put("brand", choice.brand ?: JSONObject.NULL)
+                        put("brandSlug", choice.brandSlug ?: JSONObject.NULL)
+                        put("modelSlug", choice.modelSlug ?: JSONObject.NULL)
+                        put("modelId", choice.modelId ?: JSONObject.NULL)
+                        put("part", choice.part ?: JSONObject.NULL)
+                        put("value", choice.value ?: JSONObject.NULL)
+                    })
+                } })
             }) }
         }) }
     }.toString()
@@ -66,7 +91,24 @@ object SessionJson {
                     source = it.optString("source", "hamrah-base"),
                     status = it.optString("status", "unavailable"),
                     detail = it.optString("detail"),
-                    retrievedAt = it.optLong("retrievedAt")
+                    retrievedAt = it.optLong("retrievedAt"),
+                    choices = it.optJSONArray("choices")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { index ->
+                            arr.optJSONObject(index)?.let { choice ->
+                                PriceChoice(
+                                    kind = choice.optString("kind"),
+                                    id = choice.optInt("id"),
+                                    label = choice.optString("label"),
+                                    brand = choice.optString("brand").takeIf { v -> v.isNotBlank() && v != "null" },
+                                    brandSlug = choice.optString("brandSlug").takeIf { v -> v.isNotBlank() && v != "null" },
+                                    modelSlug = choice.optString("modelSlug").takeIf { v -> v.isNotBlank() && v != "null" },
+                                    modelId = if (choice.isNull("modelId")) null else choice.optInt("modelId"),
+                                    part = choice.optString("part").takeIf { v -> v.isNotBlank() && v != "null" },
+                                    value = choice.optString("value").takeIf { v -> v.isNotBlank() && v != "null" }
+                                )
+                            }
+                        }
+                    }.orEmpty()
                 )
             }
             ChatMessage(
