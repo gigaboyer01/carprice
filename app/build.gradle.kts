@@ -46,7 +46,7 @@ val prepareVazirFonts = tasks.register("prepareVazirFonts") {
         listOf("Regular", "Medium", "Bold").forEach { weight ->
             val target = dir.resolve("vazir_${weight.lowercase()}.ttf")
             if (target.exists() && target.length() > 1_000) return@forEach
-            val url = URL("https://raw.githubusercontent.com/Ariodaad/vazir-font/master/dist/Vazir-$weight.ttf")
+            val url = URL("https://raw.githubusercontent.com/Ariodaad/vazir-font/f5ff585f177b9af396bcc8e53b56c700717a5628/dist/Vazir-$weight.ttf")
             val connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000
             connection.readTimeout = 20_000
