@@ -74,7 +74,7 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                         viewModel.openHistory(id)
                         scope.launch { drawer.close() }
                     },
-                    onDelete = viewModel::deleteHistory,
+                    onDelete = viewModel::deleteHistoryGroup,
                     onNewChat = {
                         viewModel.newChat()
                         scope.launch { drawer.close() }
@@ -530,6 +530,21 @@ private fun MessageComposer(
     }
 }
 
+private data class ConversationHistoryGroup(
+    val key: String,
+    val primary: HistoryEntity,
+    val calculations: List<HistoryEntity>,
+    val allRows: List<HistoryEntity>
+) {
+    val lastUpdated get() = allRows.maxOf { it.createdAt }
+}
+
+private fun historyGroupKey(row: HistoryEntity): String = when {
+    row.id.startsWith("chat:") -> row.id.removePrefix("chat:")
+    row.id.startsWith("calc:") -> row.id.removePrefix("calc:").substringBefore(":")
+    else -> "legacy:${row.id}"
+}
+
 @Composable
 private fun HistoryPanel(
     rows: List<HistoryEntity>,
@@ -538,8 +553,20 @@ private fun HistoryPanel(
     onNewChat: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(rows, query) {
-        rows.filter { it.title.contains(query, ignoreCase = true) || it.summary.contains(query, ignoreCase = true) }
+    val groups = remember(rows, query) {
+        rows.groupBy(::historyGroupKey).map { (key, values) ->
+            ConversationHistoryGroup(
+                key = key,
+                primary = values.firstOrNull { it.status == "conversation" }
+                    ?: values.maxBy { it.createdAt },
+                calculations = values.filter { it.status != "conversation" }.sortedByDescending { it.createdAt },
+                allRows = values
+            )
+        }.filter { group ->
+            query.isBlank() || group.allRows.any {
+                it.title.contains(query, ignoreCase = true) || it.summary.contains(query, ignoreCase = true)
+            }
+        }.sortedByDescending { it.lastUpdated }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -576,12 +603,12 @@ private fun HistoryPanel(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "${faDigits(filtered.size.toString())} مورد",
+            "${faDigits(groups.size.toString())} گفتگو",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))
-        if (filtered.isEmpty()) {
+        if (groups.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "هنوز گفتگویی ذخیره نشده است.",
@@ -590,49 +617,84 @@ private fun HistoryPanel(
                 )
             }
         } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(filtered, key = { _, item -> item.id }) { _, item ->
-                HistoryRow(item, { onSelect(item.id) }, { onDelete(item.id) })
+            itemsIndexed(groups, key = { _, group -> group.key }) { _, group ->
+                HistoryGroupCard(
+                    group = group,
+                    onOpen = { onSelect(group.primary.id) },
+                    onOpenCalculation = onSelect,
+                    onDelete = { onDelete(group.key) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HistoryRow(item: HistoryEntity, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryGroupCard(
+    group: ConversationHistoryGroup,
+    onOpen: () -> Unit,
+    onOpenCalculation: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var expanded by rememberSaveable(group.key) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(17.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable { onOpen() }
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(35.dp).clip(RoundedCornerShape(11.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.History, null, modifier = Modifier.size(19.dp))
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(35.dp).clip(RoundedCornerShape(11.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.History, null, modifier = Modifier.size(19.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    Modifier.weight(1f).clickable { onOpen() }
+                ) {
+                    Text(group.primary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        group.primary.summary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(shortDate(group.lastUpdated), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف گفتگو و محاسبه‌ها",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                }
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(
-                    item.summary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    shortDate(item.createdAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Outlined.DeleteOutline, contentDescription = "حذف از تاریخچه",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (group.calculations.isNotEmpty()) {
+                TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${faDigits(group.calculations.size.toString())} محاسبه  ${if (expanded) "−" else "+"}")
+                }
+                if (expanded) {
+                    group.calculations.forEachIndexed { index, item ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                .clickable { onOpenCalculation(item.id) }
+                        ) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text("محاسبه ${faDigits((group.calculations.size - index).toString())}",
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    item.summary + " · " + shortDate(item.createdAt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
