@@ -79,6 +79,20 @@ class PriceClient {
                 )
             }
             val year = spec.year ?: throw ServiceException("unavailable", "سال ساخت خودرو را مشخص کنید.")
+            if (spec.mileage == null) throw ServiceException(
+                "needs_choice", "کارکرد خودرو هنوز مشخص نیست. برای ادامه بنویس: «کارکرد ۶۰ هزار کیلومتر»."
+            )
+            if (spec.color == null) throw ServiceException(
+                "needs_choice", "رنگ خودرو را انتخاب کن:",
+                colorNames.keys.map { PriceChoice(kind = "color", label = it, value = it) }
+            )
+            if (spec.parts.isEmpty() && spec.overall == null) throw ServiceException(
+                "needs_choice", "وضعیت بدنه را مشخص کن؛ اگر رنگ‌شدگی دارد، قطعاتش را در چت بنویس.",
+                listOf(
+                    PriceChoice(kind = "overall", label = "بدنه بدون رنگ", value = "بدنه بدون رنگ (طبق گفته کاربر)"),
+                    PriceChoice(kind = "overall", label = "وضعیت بدنه را نمی‌دانم", value = "نامشخص")
+                )
+            )
             val unsupported = spec.parts.filter { (name, state) ->
                 (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
                     state == PartState.HIT || state == PartState.REPAIRED
@@ -263,8 +277,10 @@ class PriceClient {
             if (spec.mileage == null) notes += "کارکرد مشخص نشده؛ مبنای پیش‌فرض سرویس ${page.optLong("defaultKilometer")} کیلومتر است."
             if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
 
-            if (spec.parts.isEmpty() && spec.overall == null) notes += "وضعیت بدنه مشخص نشده و پیش‌فرض سرویس استفاده شده است."
-            PriceResult(low = low, high = high, source = "hamrah-calculator", status = "estimate", detail = notes.joinToString(" "))
+            if (spec.overall == "نامشخص") notes += "وضعیت بدنه نامشخص است؛ قیمت صرفاً اولیه و مبتنی بر پیش‌فرض سرویس است."
+            PriceResult(low = low, high = high, source = "hamrah-calculator",
+                status = if (spec.overall == "نامشخص") "base_only" else "estimate",
+                detail = notes.joinToString(" "))
         } catch (e: ServiceException) {
             PriceResult(status = e.status, detail = e.message, choices = e.choices)
         } catch (_: SocketTimeoutException) {

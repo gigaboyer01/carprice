@@ -125,6 +125,7 @@ class ChatViewModel(
                 trim = choice.label
             )
             "color" -> before.copy(color = choice.value ?: return)
+            "overall" -> before.copy(overall = choice.value ?: return)
             "part" -> {
                 val old = choice.part ?: return
                 val state = before.parts[old] ?: return
@@ -141,7 +142,8 @@ class ChatViewModel(
         val updated = current.copy(
             spec = next,
             messages = current.messages + ChatMessage("user", choice.label, now) +
-                ChatMessage("assistant", "انتخاب شد: ${choice.label}", now + 1)
+                ChatMessage("assistant", "انتخاب شد: ${choice.label}" +
+                    if (next.ready) "" else "؛ سال ساخت را هم بنویس.", now + 1)
         )
         _state.update { it.copy(session = updated) }
         persist { repository.save(updated) }
