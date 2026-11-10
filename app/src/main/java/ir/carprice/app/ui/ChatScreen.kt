@@ -1,0 +1,610 @@
+package ir.carprice.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ir.carprice.app.data.HistoryEntity
+import ir.carprice.app.domain.*
+import ir.carprice.app.theme.ChatInputDark
+import ir.carprice.app.theme.ChatInputLight
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
+    val drawer = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(state.session.id, state.session.messages.size) {
+        if (state.session.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.session.messages.lastIndex)
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.widthIn(max = 350.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.background
+            ) {
+                HistoryPanel(
+                    rows = state.history,
+                    onSelect = { id ->
+                        viewModel.openHistory(id)
+                        scope.launch { drawer.close() }
+                    },
+                    onDelete = viewModel::deleteHistory,
+                    onNewChat = {
+                        viewModel.newChat()
+                        scope.launch { drawer.close() }
+                    }
+                )
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .safeDrawingPadding()
+        ) {
+            ChatHeader(
+                subtitle = state.session.spec.car?.title ?: "دستیار تخمین قیمت خودرو",
+                darkMode = state.darkMode,
+                onHistory = { scope.launch { drawer.open() } },
+                onNewChat = viewModel::newChat,
+                onTheme = viewModel::toggleTheme
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            if (state.session.messages.isEmpty()) {
+                WelcomePanel(
+                    modifier = Modifier.weight(1f),
+                    onExample = viewModel::send
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(state.session.messages) { index, message ->
+                        MessageItem(
+                            message = message,
+                            isLatestSpec = index == state.session.messages.indexOfLast { it.role == "spec" },
+                            calculating = state.calculating,
+                            ready = state.session.spec.ready,
+                            onCalculate = viewModel::calculate
+                        )
+                    }
+                }
+            }
+            MessageComposer(
+                enabled = state.loaded && !state.calculating,
+                calculating = state.calculating,
+                onSend = viewModel::send
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatHeader(
+    subtitle: String,
+    darkMode: Boolean,
+    onHistory: () -> Unit,
+    onNewChat: () -> Unit,
+    onTheme: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.DirectionsCar, null, tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("کارنما", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onNewChat) {
+            Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
+        }
+        IconButton(onClick = onTheme) {
+            Icon(
+                if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                contentDescription = "تغییر تم"
+            )
+        }
+        IconButton(onClick = onHistory) {
+            Icon(Icons.Outlined.History, contentDescription = "تاریخچه محاسبه‌ها")
+        }
+    }
+}
+
+@Composable
+private fun WelcomePanel(modifier: Modifier, onExample: (String) -> Unit) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier.size(65.dp).clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.AutoAwesome, null,
+                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "خودروت رو توصیف کن",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "مدل، سال، کارکرد و وضعیت بدنه رو بنویس. مشخصات رو استخراج می‌کنم و برای بررسی نشون می‌دم.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(26.dp))
+        listOf(
+            "جک J7 مدل ۱۴۰۲، سفید، ۴۵ هزار کار، گلگیر جلو چپ رنگ",
+            "سراتو سایپا مدل ۹۷ اتومات آپشنال، ۸۰ هزار کیلومتر، سفید",
+            "پژو ۲۰۷ مدل ۱۴۰۰، ۷۵ هزار تا، کاپوت تعویض"
+        ).forEach { sample ->
+            Surface(
+                shape = RoundedCornerShape(17.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                    .clickable { onExample(sample) }
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.DirectionsCar, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(sample, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageItem(
+    message: ChatMessage,
+    isLatestSpec: Boolean,
+    calculating: Boolean,
+    ready: Boolean,
+    onCalculate: () -> Unit
+) {
+    val user = message.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (user) Arrangement.Start else Arrangement.End
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(if (user) 0.88f else 0.95f),
+            horizontalAlignment = if (user) Alignment.Start else Alignment.End
+        ) {
+            Surface(
+                color = if (user) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(
+                    topStart = 21.dp, topEnd = 21.dp,
+                    bottomEnd = if (user) 21.dp else 7.dp,
+                    bottomStart = if (user) 7.dp else 21.dp
+                )
+            ) {
+                Text(
+                    text = message.text,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                shortDate(message.at),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall
+            )
+            message.spec?.let { spec ->
+                Spacer(Modifier.height(8.dp))
+                if (message.role == "spec") {
+                    SpecificationCard(
+                        spec = spec,
+                        enabled = isLatestSpec && ready && !calculating,
+                        onCalculate = onCalculate
+                    )
+                }
+            }
+            message.result?.let { result ->
+                Spacer(Modifier.height(8.dp))
+                ResultCard(result, spec = message.spec, onCalculate = onCalculate, calculating = calculating)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: () -> Unit) {
+    ElevatedCard(
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.CheckCircle, null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("مشخصات تشخیص‌داده‌شده", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(15.dp))
+            DetailRow("خودرو", spec.car?.title ?: "نامشخص", "سال", spec.year?.let { faDigits(it.toString()) } ?: "نامشخص")
+            Spacer(Modifier.height(8.dp))
+            DetailRow(
+                "کارکرد",
+                spec.mileage?.let { formatMoney(it) + " کیلومتر" } ?: "نامشخص",
+                "رنگ",
+                spec.color ?: "نامشخص"
+            )
+            if (!spec.trim.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                InfoLine("تیپ", spec.trim)
+            }
+            if (spec.parts.isNotEmpty() || spec.overall != null) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                Spacer(Modifier.height(10.dp))
+                Text("وضعیت بدنه", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                spec.overall?.let { InfoLine("کلی", it) }
+                spec.parts.forEach { (part, condition) -> InfoLine(part, condition.label) }
+            } else {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "وضعیت بدنه نامشخص است؛ خودکار سالم فرض نمی‌شود.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!spec.ready) {
+                Spacer(Modifier.height(9.dp))
+                Text("برای محاسبه، نام خودرو و سال باید مشخص باشند.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onCalculate,
+                enabled = enabled,
+                shape = RoundedCornerShape(15.dp),
+                modifier = Modifier.fillMaxWidth().height(47.dp)
+            ) {
+                Text("محاسبه قیمت پایه", style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "برای اصلاح بنویس: «کارکردش ۶۰ هزار بود» یا «کاپوت سالمه».",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(k1: String, v1: String, k2: String, v2: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MiniDetail(k1, v1, Modifier.weight(1f))
+        MiniDetail(k2, v2, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun MiniDetail(key: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
+    ) {
+        Text(key, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 2)
+    }
+}
+
+@Composable
+private fun InfoLine(key: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(key, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun ResultCard(
+    result: PriceResult,
+    spec: VehicleSpec?,
+    onCalculate: () -> Unit,
+    calculating: Boolean
+) {
+    ElevatedCard(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(17.dp)) {
+            Text("نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            if (result.available) {
+                Text("بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${formatMoney(result.low!!)}  تا  ${formatMoney(result.high!!)}",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text("قیمت در دسترس نیست", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    result.detail,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(11.dp))
+            Text(
+                "هر استعلام، با یک نسخه مستقل از چت، در تاریخچه ذخیره شده است.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onCalculate, enabled = !calculating && spec?.ready == true) {
+                Text("استعلام مجدد")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageComposer(
+    enabled: Boolean, calculating: Boolean, onSend: (String) -> Unit
+) {
+    var value by rememberSaveable { mutableStateOf("") }
+    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val background = if (isDark) ChatInputDark else ChatInputLight
+    val send = {
+        val text = value.trim()
+        if (text.isNotEmpty()) {
+            onSend(text)
+            value = ""
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding()
+            .padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
+                .background(background).padding(start = 13.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = { if (it.length <= 1000) value = it },
+                enabled = enabled,
+                minLines = 1, maxLines = 5,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (enabled) send() }),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (value.isEmpty()) Text(
+                            "مشخصات خودرو را بنویس...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        inner()
+                    }
+                }
+            )
+            IconButton(
+                onClick = send,
+                enabled = enabled && value.isNotBlank(),
+                modifier = Modifier.size(42.dp).clip(CircleShape)
+                    .background(
+                        if (value.isNotBlank() && enabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    )
+            ) {
+                Icon(
+                    Icons.Outlined.Send, "ارسال پیام",
+                    tint = if (value.isNotBlank() && enabled) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+        if (calculating) {
+            Text("در حال دریافت قیمت پایه...", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun HistoryPanel(
+    rows: List<HistoryEntity>,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onNewChat: () -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(rows, query) {
+        rows.filter { it.title.contains(query, ignoreCase = true) || it.summary.contains(query, ignoreCase = true) }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("تاریخچه محاسبه‌ها", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onNewChat) {
+                Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.Search, null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(10.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { inner -> Box {
+                    if (query.isEmpty()) Text(
+                        "جستجو در تاریخچه...",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    inner()
+                } }
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "${faDigits(filtered.size.toString())} محاسبه",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "هنوز محاسبه‌ای ذخیره نشده است.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(filtered, key = { _, item -> item.id }) { _, item ->
+                HistoryRow(item, { onSelect(item.id) }, { onDelete(item.id) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(item: HistoryEntity, onOpen: () -> Unit, onDelete: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(17.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().clickable { onOpen() }
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(35.dp).clip(RoundedCornerShape(11.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.History, null, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    item.summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    shortDate(item.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Outlined.DeleteOutline, contentDescription = "حذف از تاریخچه",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun shortDate(epoch: Long): String = runCatching {
+    faDigits(SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("fa", "IR")).format(Date(epoch)))
+}.getOrDefault("")
