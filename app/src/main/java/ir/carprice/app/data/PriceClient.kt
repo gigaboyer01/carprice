@@ -1,5 +1,7 @@
 package ir.carprice.app.data
 
+import ir.carprice.app.domain.CarCatalog
+import ir.carprice.app.domain.PriceChoice
 import ir.carprice.app.domain.PartState
 import ir.carprice.app.domain.PriceResult
 import ir.carprice.app.domain.VehicleSpec
@@ -26,7 +28,10 @@ internal fun readBounded(reader: Reader, limit: Int): String? {
     }
 }
 
-private class ServiceException(val status: String, override val message: String) : Exception(message)
+private class ServiceException(
+    val status: String, override val message: String,
+    val choices: List<PriceChoice> = emptyList()
+) : Exception(message)
 
 class PriceClient {
     private val base = "https://www.hamrah-mechanic.com"
@@ -66,11 +71,32 @@ class PriceClient {
     suspend fun getBasePrice(spec: VehicleSpec, messages: List<String> = emptyList()): PriceResult = withContext(Dispatchers.IO) {
         try {
             val car = spec.car ?: throw ServiceException("unavailable", "نام خودرو را مشخص کنید.")
+            if (spec.color != null && !colorNames.containsKey(spec.color)) {
+                throw ServiceException(
+                    "needs_choice",
+                    "رنگ «${spec.color}» در فهرست رنگ‌های تأییدشده سرویس نیست. یکی از رنگ‌های دقیق زیر را انتخاب کنید یا نام رنگ را اصلاح کنید.",
+                    colorNames.keys.map { PriceChoice(kind = "color", label = it, value = it) }
+                )
+            }
             val year = spec.year ?: throw ServiceException("unavailable", "سال ساخت خودرو را مشخص کنید.")
             if (spec.notes.isNotEmpty()) throw ServiceException("unavailable", "جزئیات خودرو نیاز به بررسی دارد: " + spec.notes.joinToString(" "))
             val unsupported = spec.parts.filter { (name, state) ->
                 (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
                     state == PartState.HIT || state == PartState.REPAIRED
+            }
+            val ambiguous = spec.parts.keys.firstOrNull { "نامشخص" in it }
+            if (ambiguous != null) {
+                val options = when {
+                    ambiguous.startsWith("گلگیر چپ") -> listOf("گلگیر جلو چپ", "گلگیر عقب چپ")
+                    ambiguous.startsWith("گلگیر راست") -> listOf("گلگیر جلو راست", "گلگیر عقب راست")
+                    ambiguous.startsWith("گلگیر") -> listOf("گلگیر جلو چپ", "گلگیر جلو راست", "گلگیر عقب چپ", "گلگیر عقب راست")
+                    ambiguous.startsWith("شاسی") -> listOf("شاسی جلو", "شاسی عقب")
+                    else -> emptyList()
+                }
+                if (options.isNotEmpty()) throw ServiceException(
+                    "needs_choice", "محل دقیق «${ambiguous.substringBefore(" (")}» مشخص نیست. انتخاب کن:",
+                    options.map { PriceChoice(kind = "part", label = it, part = ambiguous, value = it) }
+                )
             }
             if (unsupported.isNotEmpty() || spec.overall?.contains("دوررنگ") == true) {
                 throw ServiceException("unavailable", "سرویس برای این وضعیت‌ها پارامتر تأییدشده ندارد: " +
@@ -86,43 +112,71 @@ class PriceClient {
                 "jac_s3" -> "S3"
                 else -> car.title
             }
-            val normalizedQuery = norm(query)
+            val normalizedQuery = norm(spec.selectedModelName ?: query)
             val modelMention = messages.asReversed().firstOrNull { norm(it).contains(normalizedQuery) }.orEmpty()
             val contextBeforeModel = norm(modelMention).substringBefore(normalizedQuery, "").trim()
                 .takeIf { it.length in 2..40 }
-            val searchTerms = (listOf(query) + normalizedQuery.split(" ").filter { it.length >= 2 }.reversed() + listOfNotNull(contextBeforeModel))
+            val searchTerms = (listOf(query) + listOfNotNull(spec.selectedModelName) +
+                normalizedQuery.split(" ").filter { it.length >= 2 }.reversed() + listOfNotNull(contextBeforeModel))
                 .distinct().take(6)
             var models = emptyList<JSONObject>()
-            var exact = emptyList<JSONObject>()
             for (term in searchTerms) {
                 val search = JSONObject(fetch("/api/v1/car/brand-model-search?search=" + encode(term)))
-                if (search.optInt("status", 0) != 0) throw ServiceException("api_error", search.optString("message", "جستجوی خودرو ناموفق بود."))
+                if (search.optInt("status", 0) != 0) throw ServiceException(
+                    "api_error", search.optString("message", "جستجوی خودرو ناموفق بود.")
+                )
                 models = (models + items(search.optJSONObject("result")?.optJSONArray("models")))
                     .distinctBy { it.optInt("modelId") }
-                exact = models.filter {
-                    val modelName = norm(it.optString("modelName"))
-                    val brandName = norm(it.optString("brandName"))
-                    modelName == normalizedQuery || (modelName.isNotBlank() && brandName.isNotBlank() &&
-                        normalizedQuery.endsWith(" $modelName") && normalizedQuery.contains(brandName))
+                if (models.size >= 25) break
+            }
+            fun modelChoices(list: List<JSONObject>): List<PriceChoice> =
+                list.take(12).map { item ->
+                    PriceChoice(
+                        kind = "model", id = item.optInt("modelId"),
+                        modelId = item.optInt("modelId"),
+                        label = (item.optString("brandName").trim() + " " + item.optString("modelName").trim()).trim(),
+                        brand = item.optString("brandName"),
+                        brandSlug = item.optString("brandEnglishName"),
+                        modelSlug = item.optString("modelEnglishName")
+                    )
                 }
-                if (exact.isNotEmpty()) break
+            val exact = models.filter { item ->
+                val modelName = norm(item.optString("modelName"))
+                val brandName = norm(item.optString("brandName"))
+                modelName.isNotBlank() && (
+                    modelName == normalizedQuery ||
+                    normalizedQuery.endsWith(" $modelName") ||
+                    (brandName.isNotBlank() && "$brandName $modelName" == normalizedQuery)
+                )
             }
-            var candidates = if (exact.isNotEmpty()) exact else models
-            val context = norm(modelMention + " " + when {
-                spec.carKey?.startsWith("kmc_") == true -> "کی ام سی"
-                spec.carKey?.startsWith("jac_") == true -> "جک"
-                else -> car.brand
-            })
-            if (candidates.size > 1) {
-                val byBrand = candidates.filter { val brandName = norm(it.optString("brandName")); brandName.length > 1 && context.contains(brandName) }
-                if (byBrand.size == 1) candidates = byBrand
+            var candidates = if (spec.modelId != null) models.filter { it.optInt("modelId") == spec.modelId }
+                else exact.ifEmpty { models }
+            if (spec.modelId == null && candidates.size > 1) {
+                // Do not assume a brand the user did not provide; brandless names
+                // with multiple possible models must ask for clarification.
+                val context = norm(modelMention)
+                val explicitBrand = candidates.filter {
+                    val brandName = norm(it.optString("brandName"))
+                    brandName.length >= 2 && Regex("(?<![\\p{L}\\d])${Regex.escape(brandName)}(?![\\p{L}\\d])")
+                        .containsMatchIn(context)
+                }
+                if (explicitBrand.size == 1) candidates = explicitBrand
+                else if (spec.selectedBrandName != null) {
+                    val selected = candidates.filter { norm(it.optString("brandName")) == norm(spec.selectedBrandName) }
+                    if (selected.size == 1) candidates = selected
+                }
             }
-            if (candidates.size != 1) throw ServiceException("unavailable",
-                if (candidates.isEmpty()) "این خودرو در فهرست سرویس پیدا نشد؛ نام دقیق مدل را بنویسید."
-                else "مدل خودرو مبهم است. نام دقیق یکی از این موارد را بنویسید: " +
-                    candidates.take(12).joinToString("، ") { it.optString("brandName").trim() + " " + it.optString("modelName").trim() })
-            if (exact.isEmpty()) throw ServiceException("unavailable", "مدل خودرو مبهم است. نام دقیق خودرو را تأیید کنید: " +
-                candidates.single().optString("brandName").trim() + " " + candidates.single().optString("modelName").trim())
+            if (candidates.isEmpty()) throw ServiceException(
+                "unavailable", "این خودرو در فهرست سرویس پیدا نشد؛ نام دقیق مدل را بنویسید."
+            )
+            if (candidates.size != 1 || (spec.modelId == null && exact.isEmpty())) {
+                throw ServiceException(
+                    "needs_choice",
+                    if (candidates.size == 1) "یک مدل نزدیک پیدا شد؛ برای جلوگیری از خطا آن را تأیید کنید."
+                    else "مدل خودرو بین چند گزینه مبهم است. مورد صحیح را انتخاب کن:",
+                    modelChoices(candidates)
+                )
+            }
             val model = candidates.single()
             val id = model.optInt("modelId")
             if (id <= 0) throw ServiceException("bad_response", "شناسه مدل در پاسخ سرویس معتبر نیست.")
@@ -157,22 +211,21 @@ class PriceClient {
                 literal.isNotEmpty() -> literal.filter { typeName(it).length == literal.maxOf { t -> typeName(t).length } }
                 else -> features
             }
-            val autoSelect = spec.trim.isNullOrBlank() && modifiers.isEmpty() && matched.isEmpty()
-            val baseType = if (autoSelect) {
-                val plain = eligible.filter { typeName(it) in setOf("معمولی", "پایه", "استاندارد", "ساده", "دنده ای") }
-                when {
-                    plain.size == 1 -> plain.single()
-                    id == 75 -> eligible.singleOrNull { typeName(it) == "glx" }
-                    id == 74 -> eligible.singleOrNull { typeName(it).startsWith("دنده ای نیمه فول") }
-                    else -> null
-                }
-            } else null
-            val type = when {
-                eligible.size == 1 && (types.size == 1 || parsTu5) && (trim.isEmpty() || matched.isNotEmpty()) -> eligible.single()
+            val type = if (spec.typeId != null) {
+                types.singleOrNull { it.optInt("carTypeId") == spec.typeId }
+                    ?: throw ServiceException("unavailable", "تیپ انتخاب‌شده دیگر برای این خودرو و سال وجود ندارد؛ دوباره انتخاب کن.")
+            } else when {
+                types.size == 1 && trim.isEmpty() -> types.single()
                 matched.size == 1 -> matched.single()
-                baseType != null -> baseType
-                else -> throw ServiceException("unavailable", "تیپ خودرو مبهم است. نام دقیق یکی از این تیپ‌ها را در پیام بعدی بنویسید: " +
-                    (matched.ifEmpty { eligible.ifEmpty { types } }).take(15).joinToString("، ") { it.optString("carTypeName") })
+                else -> {
+                    val suggestions = (matched.ifEmpty { eligible.ifEmpty { types } }).distinctBy { it.optInt("carTypeId") }
+                    throw ServiceException(
+                        "needs_choice", "تیپ خودرو مبهم است؛ تیپ دقیق را انتخاب کن:",
+                        suggestions.take(15).map {
+                            PriceChoice(kind = "trim", id = it.optInt("carTypeId"), label = it.optString("carTypeName").trim())
+                        }
+                    )
+                }
             }
             val brand = model.optString("brandEnglishName")
             val modelSlug = model.optString("modelEnglishName")
@@ -204,14 +257,14 @@ class PriceClient {
             if (low <= 0 || high < low || price.optInt("year") != year || price.optInt("carModelId") != id)
                 throw ServiceException("bad_response", "قیمت یا مشخصات دریافتی از سرویس معتبر نیست.")
             val notes = mutableListOf("خودرو: ${model.optString("brandName").trim()} ${model.optString("modelName").trim()}، تیپ: ${type.optString("carTypeName")}، سال: $year.")
-            if (autoSelect) notes += "تیپ به‌طور خودکار انتخاب شد؛ آن را بررسی کنید."
+
             if (spec.mileage == null) notes += "کارکرد مشخص نشده؛ مبنای پیش‌فرض سرویس ${page.optLong("defaultKilometer")} کیلومتر است."
             if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
-            else if (!colorNames.containsKey(spec.color)) notes += "رنگ «${spec.color}» در گزینه‌های سرویس معادل دقیق ندارد و لحاظ نشده است."
+
             if (spec.parts.isEmpty() && spec.overall == null) notes += "وضعیت بدنه مشخص نشده و پیش‌فرض سرویس استفاده شده است."
             PriceResult(low = low, high = high, source = "hamrah-calculator", status = "estimate", detail = notes.joinToString(" "))
         } catch (e: ServiceException) {
-            PriceResult(status = e.status, detail = e.message)
+            PriceResult(status = e.status, detail = e.message, choices = e.choices)
         } catch (_: SocketTimeoutException) {
             PriceResult(status = "network_error", detail = "زمان پاسخ سرویس تمام شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.")
         } catch (e: IOException) {
