@@ -26,9 +26,8 @@ class BodyDamageFollowUpRegressionTest {
         var tested = 0
         for (kind in kinds) for ((number, expectedNumber) in quantities)
             for ((damage, expectedState) in states) {
-                // "در ضربه" is not idiomatic and not a recognized standalone door;
-                // use a full, unambiguous door spelling for these states.
-                val mention = if (kind == "در" && damage == "ضربه خورده") "درب" else kind
+                // "در" and "درب" are both colloquial references to a door.
+                val mention = kind
                 val text = "$number $mention $damage"
                 val parsed = parser.parse(text)
                 assertEquals("Unexpected number of groups in '$text'", 1,

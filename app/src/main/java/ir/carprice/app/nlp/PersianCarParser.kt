@@ -454,7 +454,7 @@ class PersianCarParser {
                 }
                 pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity)
                 changed += "وضعیت بدنه"
-                if (quantity > if (area == null) 4 else 2) {
+                if (quantity > (if (area == null) 4 else 2)) {
                     warnings += "تعداد $quantity $kind ${area.orEmpty()} از تعداد قطعات ممکن بیشتر است؛ اطلاعات را اصلاح کن."
                 } else {
                     warnings += "تعداد $quantity $kind ${area.orEmpty()} ثبت شد؛ محل تک‌تک قطعات باید مشخص شود."
