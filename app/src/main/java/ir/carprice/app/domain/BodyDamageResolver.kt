@@ -1,0 +1,106 @@
+package ir.carprice.app.domain
+
+/**
+ * A counted damage claim with still-unidentified panels. Selected locations
+ * are recorded in parts only after user confirmation; remaining locations
+ * must never be invented. IDs remain stable across JSON persistence.
+ */
+data class PendingBodyGroup(
+    val id: Int,
+    val kind: String,
+    val area: String? = null,
+    val state: PartState,
+    val quantity: Int,
+    val selected: List<String> = emptyList()
+) {
+    val remaining get() = quantity - selected.size
+}
+
+object BodyDamageResolver {
+    private fun options(group: PendingBodyGroup): List<String> {
+        val positions = if (group.area == null) listOf("جلو چپ", "جلو راست", "عقب چپ", "عقب راست")
+            else listOf("${group.area} چپ", "${group.area} راست")
+        return positions.map { "${group.kind} $it" }
+    }
+
+    /** First incomplete group is the current question. Existing parts are not selectable twice. */
+    fun choices(spec: VehicleSpec): List<PriceChoice> {
+        val group = spec.pendingBodyGroups.firstOrNull() ?: return emptyList()
+        return options(group).filter { it !in group.selected && it !in spec.parts }.map {
+            PriceChoice(kind = "count_part", label = it, part = group.id.toString(), value = it)
+        }
+    }
+
+    fun description(group: PendingBodyGroup): String {
+        val where = group.area?.let { " $it" }.orEmpty()
+        return "${group.quantity} ${group.kind}$where ${group.state.label} " +
+            "(${group.remaining} محل باقی مانده)"
+    }
+
+    /**
+     * Select one concrete panel; the same panel cannot satisfy multiple slots.
+     * A completed group disappears, but its confirmed panels remain in parts.
+     */
+    fun select(spec: VehicleSpec, choice: PriceChoice): VehicleSpec? {
+        if (choice.kind != "count_part") return null
+        val groupId = choice.part?.toIntOrNull() ?: return null
+        val group = spec.pendingBodyGroups.firstOrNull { it.id == groupId } ?: return null
+        val name = choice.value ?: return null
+        if (name !in options(group) || name in spec.parts || name in group.selected || group.remaining <= 0) return null
+        val updated = group.copy(selected = group.selected + name)
+        val pending = spec.pendingBodyGroups.map { if (it.id == groupId) updated else it }
+            .filter { it.remaining > 0 }
+        val next = spec.copy(parts = spec.parts + (name to group.state), pendingBodyGroups = pending)
+        return cleanCountNotes(next)
+    }
+
+    /**
+     * Explicitly identified parts in subsequent messages can fill an existing
+     * count claim, but only if one matching group can receive that exact panel.
+     */
+    fun reconcile(spec: VehicleSpec, explicitlyNamed: Set<String>): VehicleSpec {
+        var pending = spec.pendingBodyGroups
+        for (part in explicitlyNamed) {
+            val state = spec.parts[part] ?: continue
+            val candidates = pending.filter { it.state == state && it.remaining > 0 &&
+                part in options(it) && part !in it.selected }
+            if (candidates.size != 1) continue
+            val group = candidates.single()
+            pending = pending.map { if (it.id == group.id) it.copy(selected = it.selected + part) else it }
+                .filter { it.remaining > 0 }
+        }
+        return cleanCountNotes(spec.copy(pendingBodyGroups = pending))
+    }
+
+    /** Short user replies can identify a panel without repeating the damage status. */
+    fun chooseShortReply(spec: VehicleSpec, message: String): VehicleSpec? {
+        if (spec.pendingBodyGroups.isEmpty()) return null
+        val normalized = message.trim().replace(Regex("\\s+"), " ")
+        val possibilities = choices(spec)
+        val matching = possibilities.filter { choice ->
+            val full = choice.value.orEmpty()
+            normalized == full || normalized == full.substringAfter(' ')
+        }
+        return matching.singleOrNull()?.let { select(spec, it) }
+    }
+
+    fun groupFor(
+        previous: List<PendingBodyGroup>,
+        kind: String,
+        area: String?,
+        state: PartState,
+        quantity: Int
+    ): List<PendingBodyGroup> {
+        val old = previous.firstOrNull { it.kind == kind && it.area == area && it.state == state }
+        if (old != null) return previous.map { if (it.id == old.id) it.copy(quantity = quantity,
+            selected = it.selected.take(quantity)) else it }.filter { it.remaining > 0 }
+        val nextId = (previous.maxOfOrNull { it.id } ?: 0) + 1
+        return previous + PendingBodyGroup(nextId, kind, area, state, quantity)
+    }
+
+    fun cleanCountNotes(spec: VehicleSpec): VehicleSpec {
+        // Count claims are authoritative in the structured list; never keep a
+        // stale warning after the last pending location has been confirmed.
+        return spec.copy(notes = spec.notes.filterNot { it.startsWith("تعداد ") })
+    }
+}
