@@ -30,17 +30,27 @@ class BodyDamageFollowUpRegressionTest {
                 val mention = kind
                 val text = "$number $mention $damage"
                 val parsed = parser.parse(text)
-                assertEquals("Unexpected number of groups in '$text'", 1,
-                    parsed.spec.pendingBodyGroups.count { it.remaining > 0 })
-                val group = parsed.spec.pendingBodyGroups.first { it.remaining > 0 }
-                assertEquals(text, expectedNumber, group.quantity)
-                assertEquals(text, if (mention == "گلگیر") "گلگیر" else "درب", group.kind)
-                assertEquals(text, expectedState, group.state)
-                assertEquals(text, expectedNumber, group.remaining)
-                assertTrue("Do not turn a count into one fake panel: $text",
+                val family = if (mention == "گلگیر") "گلگیر" else "درب"
+                val expectedPanels = listOf("جلو چپ", "جلو راست", "عقب چپ", "عقب راست")
+                    .map { "$family $it" }
+                if (expectedNumber == 4) {
+                    assertEquals("All four panels are fully identified: $text",
+                        expectedPanels.associateWith { expectedState },
+                        parsed.spec.parts.filterKeys { it in expectedPanels })
+                    assertTrue("Do not ask location of all four panels: $text",
+                        parsed.spec.pendingBodyGroups.none { it.remaining > 0 })
+                    assertTrue(parsed.choices.none { it.kind == "count_part" })
+                } else {
+                    val group = parsed.spec.pendingBodyGroups.single { it.remaining > 0 }
+                    assertEquals(text, expectedNumber, group.quantity)
+                    assertEquals(text, family, group.kind)
+                    assertEquals(text, expectedState, group.state)
+                    assertEquals(text, expectedNumber, group.remaining)
+                    assertTrue("Unresolved count requires choices: $text",
+                        parsed.choices.any { it.kind == "count_part" })
+                }
+                assertTrue("No fabricated anonymous single panel: $text",
                     parsed.spec.parts.keys.none { "نامشخص" in it })
-                assertTrue("A counted claim must offer a location: $text",
-                    parsed.choices.any { it.kind == "count_part" })
                 tested++
             }
         assertEquals(60, tested)
@@ -66,7 +76,7 @@ class BodyDamageFollowUpRegressionTest {
     }
 
     @Test fun explicitFollowingMessagesFillCountedClaims() {
-        val initial = parser.parse("دو درب جلو تعویض شده").spec
+        val initial = parser.parse("دو درب تعویض شده").spec
         assertEquals(2, initial.pendingBodyGroups.single().remaining)
         val one = parser.parse("درب جلو راننده تعویض شده", initial).spec
         assertEquals(PartState.REPLACED, one.parts["درب جلو چپ"])
@@ -99,16 +109,22 @@ class BodyDamageFollowUpRegressionTest {
     }
 
     @Test fun shortRepliesResolveOnlyUnambiguousLocations() {
-        val initial = parser.parse("دو گلگیر جلو رنگ شده")
+        val initial = parser.parse("یک گلگیر جلو رنگ شده")
         val first = parser.parse("چپ", initial.spec)
         assertEquals(PartState.PAINTED, first.spec.parts["گلگیر جلو چپ"])
-        assertEquals(1, first.spec.pendingBodyGroups.single().remaining)
-        val second = parser.parse("راست", first.spec)
-        assertEquals(PartState.PAINTED, second.spec.parts["گلگیر جلو راست"])
-        assertEquals(0, second.spec.pendingBodyGroups.single().remaining)
-        val unbounded = parser.parse("دو درب رنگ شده")
+        assertTrue(first.spec.pendingBodyGroups.none { it.remaining > 0 })
+        val secondQuestion = parser.parse("یک گلگیر عقب رنگ شده", first.spec)
+        val second = parser.parse("راست", secondQuestion.spec)
+        assertEquals(PartState.PAINTED, second.spec.parts["گلگیر عقب راست"])
+        assertTrue(second.spec.pendingBodyGroups.none { it.remaining > 0 })
+        val twoDoors = parser.parse("دو درب رنگ شده")
+        val located = parser.parse("جلو", twoDoors.spec)
+        assertEquals(PartState.PAINTED, located.spec.parts["درب جلو چپ"])
+        assertEquals(PartState.PAINTED, located.spec.parts["درب جلو راست"])
+        assertTrue(located.spec.pendingBodyGroups.none { it.remaining > 0 })
+        val unbounded = parser.parse("یک درب رنگ شده")
         val ambiguous = parser.parse("چپ", unbounded.spec)
-        assertEquals(2, ambiguous.spec.pendingBodyGroups.single().remaining)
+        assertEquals(1, ambiguous.spec.pendingBodyGroups.single { it.remaining > 0 }.remaining)
         assertTrue(ambiguous.spec.parts.isEmpty())
     }
 
@@ -133,11 +149,12 @@ class BodyDamageFollowUpRegressionTest {
         assertTrue(result.spec.pendingBodyGroups.any { it.quantity == 1 && it.state == PartState.REPLACED })
     }
 
-    @Test fun numberedFrontPanelsHaveOnlyFrontChoices() {
+    @Test fun numberedFrontPanelsHaveNoUnnecessaryChoices() {
         val result = parser.parse("دو درب جلو رنگ شده")
-        assertEquals("جلو", result.spec.pendingBodyGroups.single().area)
-        assertEquals(setOf("درب جلو راست", "درب جلو چپ"),
-            result.choices.filter { it.kind == "count_part" }.mapNotNull { it.value }.toSet())
+        assertEquals(PartState.PAINTED, result.spec.parts["درب جلو چپ"])
+        assertEquals(PartState.PAINTED, result.spec.parts["درب جلو راست"])
+        assertTrue(result.spec.pendingBodyGroups.none { it.remaining > 0 })
+        assertTrue(result.choices.none { it.kind == "count_part" })
     }
 
     @Test fun excessiveCountCannotBeSilentlyCompleted() {
