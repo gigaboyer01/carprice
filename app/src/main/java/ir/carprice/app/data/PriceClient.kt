@@ -175,6 +175,10 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                     PriceChoice(kind = "overall", label = "وضعیت بدنه را نمی‌دانم", value = "نامشخص")
                 )
             )
+            if (spec.parts.values.any { it == PartState.PAINTLESS_REPAIRED }) {
+                throw ServiceException("unavailable",
+                    "صافکاری بدون رنگ (PDR) جدا ثبت شده، اما در API فعلی همراه مکانیک پارامتر تأییدشده‌ای برای آن نداریم؛ قیمت نهایی نمایش داده نمی‌شود.")
+            }
             val unsupported = spec.parts.filter { (name, state) ->
                 (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
                     state == PartState.HIT || state == PartState.REPAIRED

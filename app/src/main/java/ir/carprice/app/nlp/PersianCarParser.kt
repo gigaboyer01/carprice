@@ -33,7 +33,7 @@ class PersianCarParser {
     private data class Hit(val name: String, val start: Int, val end: Int)
     private data class StateHit(val state: PartState?, val start: Int, val end: Int)
     private val stateTokens = Regex(
-        "تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
+        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
     )
     private val colorAliases = listOf(
         "سفید صدفی" to listOf("سفید صدفی", "سفید مرواریدی"),
@@ -279,6 +279,12 @@ class PersianCarParser {
         val compact = raw.replace(Regex("\\s+"), "")
         return when {
             Regex("^(?:بی|بدون)رنگ(?:شدگی)?(?:نیست|نبود)$").matches(compact) -> null
+            ("صافکاری" in compact && ("بدونرنگ" in compact || "بیرنگ" in compact)) ||
+                "pdr" in compact || "پیدیآر" in compact -> PartState.PAINTLESS_REPAIRED
+            "ضربهنداره" in compact || "ضربهندارد" in compact || "ضربهنخورده" in compact ||
+                "ضربهنیست" in compact || "بدونضربه" in compact -> PartState.HEALTHY
+            "کشیدگی" in compact -> PartState.HIT
+            "جوشکاری" in compact -> PartState.REPAIRED
             "تعویضنشده" in compact || "تعویضنیست" in compact || "عوضنشده" in compact -> PartState.NOT_REPLACED
             "رنگنیست" in compact || "رنگنخورده" in compact || "رنگنداره" in compact ||
                 "رنگنشده" in compact || "بیرنگ" in compact || "بدونرنگ" in compact || "فابریک" in compact -> PartState.ORIGINAL

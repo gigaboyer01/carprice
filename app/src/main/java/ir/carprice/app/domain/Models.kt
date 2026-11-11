@@ -104,7 +104,7 @@ object CarCatalog {
 
 enum class PartState(val label: String) {
     PAINTED("رنگ‌شده"), REPLACED("تعویض‌شده"), HIT("ضربه‌دیده"),
-    REPAIRED("صافکاری‌شده"), ORIGINAL("بدون رنگ"), HEALTHY("سالم"),
+    REPAIRED("صافکاری‌شده"), PAINTLESS_REPAIRED("صافکاری بدون رنگ"), ORIGINAL("بدون رنگ"), HEALTHY("سالم"),
     NOT_REPLACED("تعویض‌نشده")
 }
 
