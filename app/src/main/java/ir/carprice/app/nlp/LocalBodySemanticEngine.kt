@@ -303,8 +303,12 @@ internal object LocalBodySemanticEngine {
         if (updated.overall?.contains("بدنه بدون رنگ") == true &&
             updated.parts.values.any { it in setOf(PartState.PAINTED, PartState.REPLACED, PartState.REPAIRED) })
             updated = updated.copy(overall = null)
+        // Body conflicts and unresolved counts are represented structurally.
+        // Do not leave their old wording as a permanent pricing blocker once fixed.
         val oldNotes = previous.notes.filterNot {
-            it.startsWith("تعداد ") || it.startsWith("محل دقیق") || it.contains("وضعیت «")
+            it.startsWith("تعداد ") || it.startsWith("محل دقیق") ||
+                it.contains("وضعیت «") || it.contains("متناقض") ||
+                it.contains("چند وضعیت متفاوت") || it.contains("نوع آسیب را")
         }
         return Interpretation(updated.copy(notes = (oldNotes + warnings).distinct().takeLast(10)),
             warnings.distinct())
