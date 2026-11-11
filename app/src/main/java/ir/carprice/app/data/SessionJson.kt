@@ -63,7 +63,7 @@ object SessionJson {
                 val quantity = item.optInt("quantity")
                 val area = item.optString("area").takeIf { it == "جلو" || it == "عقب" }
                 val side = item.optString("side").takeIf { it == "چپ" || it == "راست" }
-                if (id <= 0 || kind !in setOf("درب", "گلگیر") || state == null || quantity !in 1..4)
+                if (id <= 0 || kind !in setOf("درب", "گلگیر") || state == null || quantity !in 1..10)
                     return@mapNotNull null
                 val selections = item.optJSONArray("selected")?.let { selections ->
                     (0 until selections.length()).map { selections.optString(it) }

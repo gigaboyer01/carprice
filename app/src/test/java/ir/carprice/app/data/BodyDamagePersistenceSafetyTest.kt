@@ -15,7 +15,7 @@ class BodyDamagePersistenceSafetyTest {
         val first = BodyDamageResolver.select(initial,
             BodyDamageResolver.choices(initial).single { it.value == "گلگیر جلو راست" })!!
         val restored = SessionJson.parseSpec(SessionJson.spec(first))
-        assertEquals(4, org.json.JSONObject(SessionJson.spec(first)).optInt("version"))
+        assertEquals(5, org.json.JSONObject(SessionJson.spec(first)).optInt("version"))
         assertEquals(1, restored.pendingBodyGroups.single().remaining)
         assertEquals("گلگیر جلو راست", restored.pendingBodyGroups.single().selected.single())
         assertEquals(PartState.PAINTED, restored.parts["گلگیر جلو راست"])
@@ -75,10 +75,8 @@ class BodyDamagePersistenceSafetyTest {
 
     @Test fun impossibleQuantityPreventsPriceAndDoesNotOfferFakeLocations() = runBlocking {
         val initial = parser.parse("سه درب جلو تعویض شده").spec
-        val one = BodyDamageResolver.select(initial, BodyDamageResolver.choices(initial).first())!!
-        val two = BodyDamageResolver.select(one, BodyDamageResolver.choices(one).first())!!
-        assertTrue(BodyDamageResolver.choices(two).isEmpty())
-        val spec = two.copy(carKey = "peugeot_206", year = 1398, mileage = 70000L, color = "سفید")
+        assertTrue(BodyDamageResolver.choices(initial).isEmpty())
+        val spec = initial.copy(carKey = "peugeot_206", year = 1398, mileage = 70000L, color = "سفید")
         val result = PriceClient { error("must not fetch") }.getBasePrice(spec)
         assertEquals("unavailable", result.status)
     }

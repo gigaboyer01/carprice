@@ -142,11 +142,12 @@ class BodyDamageFollowUpRegressionTest {
 
     @Test fun excessiveCountCannotBeSilentlyCompleted() {
         val initial = parser.parse("سه درب جلو رنگ شده").spec
-        assertEquals(2, BodyDamageResolver.choices(initial).size)
-        val one = BodyDamageResolver.select(initial, BodyDamageResolver.choices(initial).first())!!
-        val two = BodyDamageResolver.select(one, BodyDamageResolver.choices(one).first())!!
-        assertEquals(1, two.pendingBodyGroups.single().remaining)
-        assertTrue(BodyDamageResolver.choices(two).isEmpty())
+        assertEquals(3, initial.pendingBodyGroups.single().quantity)
+        assertEquals("جلو", initial.pendingBodyGroups.single().area)
+        assertTrue(BodyDamageResolver.choices(initial).isEmpty())
+        assertNull(BodyDamageResolver.select(initial,
+            ir.carprice.app.domain.PriceChoice(kind = "count_part", label = "درب جلو راست",
+                part = initial.pendingBodyGroups.single().id.toString(), value = "درب جلو راست")))
     }
 
     @Test fun doubleMentionedSamePanelIsMarkedConflicting() {
