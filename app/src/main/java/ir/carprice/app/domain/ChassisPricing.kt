@@ -17,7 +17,7 @@ object ChassisPricing {
         val text = raw.lowercase(Locale.ROOT)
             .replace('ي', 'ی').replace('ك', 'ک').replace('آ', 'ا').replace('ئ', 'ی')
             .replace('\u200c', ' ').replace(Regex("\\s+"), " ").trim()
-        if (Regex("شدید|کشیدگی|کشیده|جوش\\s*کاری|جوش\\s*خورده|برش|تاب\\s*برداشته|تغییر\\s*هندسه|ترک\\s*خورده|دفرمه\\s*شدید").containsMatchIn(text)) {
+        if (Regex("شدید|کشیدگی|کشیده|جوش\\s*کاری|جوش\\s*(?:خورده|داره|دارد)|برش|تاب\\s*برداشته|تغییر\\s*هندسه|ترک\\s*خورده|دفرمه\\s*شدید").containsMatchIn(text)) {
             return ChassisDamageSeverity.SEVERE
         }
         if (Regex("ج[زذ]ی{1,3}|جزو[یئ]|خفیف|سطحی|مختصر|کوچک|کوچیک|کم\\s*عمق|(?<![\\p{L}])کم(?![\\p{L}])").containsMatchIn(text)) {

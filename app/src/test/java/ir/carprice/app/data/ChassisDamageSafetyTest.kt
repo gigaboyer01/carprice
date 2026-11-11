@@ -64,6 +64,14 @@ class ChassisDamageSafetyTest {
         assertTrue(result.detail.contains("وضعیت رنگ"))
     }
 
+    @Test fun unknownPaintStatusCannotBeAssumedOriginal() = runBlocking {
+        val input = parser.parse("شاسی جلو آسیب جزئی")
+        val result = PriceClient { error("Network must not be called") }.getBasePrice(
+            base().copy(parts = input.spec.parts, chassisSeverities = input.spec.chassisSeverities, overall = "نامشخص"))
+        assertEquals("unavailable", result.status)
+        assertTrue(result.detail.contains("وضعیت رنگ"))
+    }
+
     @Test fun doubleChassisDamageDoesNotSumRates() = runBlocking {
         val original = parser.parse("شاسی جلو ضربه جزئی، شاسی عقب ضربه متوسط")
         val result = PriceClient { error("Network must not be called") }.getBasePrice(
