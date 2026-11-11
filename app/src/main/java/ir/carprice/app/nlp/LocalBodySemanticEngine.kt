@@ -143,7 +143,7 @@ internal object LocalBodySemanticEngine {
         if (allPaint.containsMatchIn(text)) {
             perimeter.forEach { painted[it] = PartState.PAINTED }
             groups.removeAll { it.kind in setOf("درب", "گلگیر") && it.state == PartState.PAINTED }
-            conflicts.removeAll { owns(it) }
+            conflicts.removeAll { owns(it) || it == "قطعه نامشخص" }
             overall = "دوررنگ (طبق گفته کاربر)"
             understood = true
         }
@@ -151,7 +151,7 @@ internal object LocalBodySemanticEngine {
             !Regex("(?:نیست|نبود|نه)\\s*$").containsMatchIn(text.substringAfter("بدون رنگ", "").take(12))) {
             painted.entries.removeAll { it.value == PartState.PAINTED }
             groups.removeAll { it.state == PartState.PAINTED }
-            conflicts.removeAll { owns(it) }
+            conflicts.removeAll { owns(it) || it == "قطعه نامشخص" }
             overall = "بدنه بدون رنگ (طبق گفته کاربر)"
             understood = true
         }
@@ -188,7 +188,9 @@ internal object LocalBodySemanticEngine {
                 val assignment = when {
                     local.isNotEmpty() -> local
                     damage.size == 1 && found.size > 1 && damage[0].start >= found.last().end &&
-                        Regex("و|،|,").containsMatchIn(clause.substring(entity.end, next)) -> damage
+                        Regex("و|،|,").containsMatchIn(clause.substring(entity.end, next)) &&
+                        !Regex("سفید|مشکی|سیاه|قرمز|نقره|طوسی|آبی|سبز")
+                            .containsMatchIn(clause.substring(entity.end, next)) -> damage
                     index == 0 && damage.size == 1 && damage[0].end <= entity.start -> damage
                     else -> emptyList()
                 }
@@ -207,7 +209,11 @@ internal object LocalBodySemanticEngine {
                 }
                 understood = true
                 val observed = assignment.map { it.state }.distinct()
-                val name = entity.exact ?: entity.kind + " (محل نامشخص)"
+                val name = entity.exact ?: when {
+                    entity.area != null -> "${entity.kind} ${entity.area} (سمت نامشخص)"
+                    entity.side != null -> "${entity.kind} ${entity.side} (محل نامشخص)"
+                    else -> "${entity.kind} (محل نامشخص)"
+                }
                 if (observed.size > 1 && !correction) {
                     conflicts += name
                     options.forEach { painted.remove(it) }
