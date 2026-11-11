@@ -135,6 +135,7 @@ internal object LocalBodySemanticEngine {
         val conflicts = previous.bodyConflicts.toMutableSet()
         val warnings = mutableListOf<String>()
         val explicit = mutableSetOf<String>()
+        val sameMessageStates = mutableMapOf<String, MutableSet<PartState>>()
         var overall = previous.overall
         var understood = false
         val correction = Regex("(?<![\\p{L}])(?:نه|اشتباه|اصلاح|منظورم|در\\s*واقع)(?![\\p{L}])")
@@ -221,6 +222,19 @@ internal object LocalBodySemanticEngine {
                     continue
                 }
                 val condition = observed.last()
+                if (entity.exact != null) {
+                    val seen = sameMessageStates.getOrPut(entity.exact) { mutableSetOf() }
+                    if (condition !in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED))
+                        seen += condition
+                    if (seen.size > 1 && !correction) {
+                        conflicts += entity.exact
+                        painted.remove(entity.exact)
+                        warnings += "وضعیت ${entity.exact} در یک پیام متناقض است؛ آن را اصلاح کن."
+                        continue
+                    }
+                    conflicts.remove(entity.exact)
+                    if (correction) conflicts.remove("قطعه نامشخص")
+                }
                 if (condition in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
                     if (entity.exact != null) {
                         painted.remove(entity.exact)
@@ -256,9 +270,22 @@ internal object LocalBodySemanticEngine {
                         (entity.area == null || it.area == entity.area) &&
                         (entity.side == null || it.side == entity.side) }
                 } else {
-                    val nextGroups = BodyDamageResolver.groupFor(groups, entity.kind,
-                        entity.area, condition, quantity, entity.side)
-                    groups.clear(); groups.addAll(nextGroups)
+                    val oldGroup = if (correction) groups.filter {
+                        it.kind == entity.kind && it.area == entity.area && it.side == entity.side
+                    }.singleOrNull() else null
+                    if (oldGroup != null) {
+                        oldGroup.selected.forEach { selected ->
+                            if (painted[selected] == oldGroup.state) painted[selected] = condition
+                        }
+                        val updated = oldGroup.copy(state = condition, quantity = quantity,
+                            selected = oldGroup.selected.take(quantity))
+                        val index = groups.indexOf(oldGroup)
+                        groups[index] = updated
+                    } else {
+                        val nextGroups = BodyDamageResolver.groupFor(groups, entity.kind,
+                            entity.area, condition, quantity, entity.side)
+                        groups.clear(); groups.addAll(nextGroups)
+                    }
                 }
             }
         }
