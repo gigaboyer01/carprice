@@ -352,6 +352,14 @@ class PersianCarParser {
                 StateHit(classify(it.value), it.range.first, it.range.last + 1)
             }.toList()
             val assignedStates = mutableMapOf<Int, PartState>()
+            if (ordered.isEmpty() && statuses.any { it.state in setOf(
+                    PartState.PAINTED, PartState.REPLACED, PartState.HIT, PartState.REPAIRED,
+                    PartState.PAINTLESS_REPAIRED) } &&
+                Regex("(?<![\\p{L}])یکی(?:\\s*(?:شون|شان|ش|از))?(?![\\p{L}])")
+                    .containsMatchIn(clause)) {
+                bodyConflicts += "قطعه نامشخص"
+                warnings += "«یکی از قطعات» آسیب‌دیده ذکر شد، اما قطعه و محل دقیق روشن نیست؛ مشخص کن."
+            }
             for ((index, hit) in ordered.withIndex()) {
                 val nextStart = ordered.getOrNull(index + 1)?.start ?: clause.length + 1
                 val localCandidates = statuses.filter { it.start >= hit.end && it.start < nextStart }
@@ -388,6 +396,15 @@ class PersianCarParser {
                             continue
                         }
                         if (priorStates.size <= 1) bodyConflicts.remove(hit.name)
+                        // Resolve a previous location-free conflict only with
+                        // an explicit corrective reply naming one concrete panel.
+                        if (messageIsCorrection) {
+                            val unknown = bodyConflicts.singleOrNull()?.takeIf {
+                                it.contains("نامشخص") && it.substringBefore(' ') == hit.name.substringBefore(' ')
+                            }
+                            if (unknown != null) bodyConflicts.remove(unknown)
+                            bodyConflicts.remove("قطعه نامشخص")
+                        }
                     }
                     if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
                         nextParts.remove("گلگیر (محل نامشخص)")
