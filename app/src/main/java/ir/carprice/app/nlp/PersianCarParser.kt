@@ -71,7 +71,11 @@ class PersianCarParser {
         val t = KeyboardCorrection.correct(normalize(message))
             // A numbered door group on the driver/passenger side is NOT one
             // front door. Keep its side constraint for all numbered slots.
-            .replace(Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
+            // "یک درب سمت راننده" remains side-ambiguous (front or rear).
+            .replace(Regex("(?<![\\p{L}\\d])(یک|1)\\s*(?:تا\\s*)?(?:درب|در)\\s*سمت\\s*(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
+                hit.groupValues[1] + " درب " + if (hit.groupValues[2] == "راننده") "چپ" else "راست"
+            }
+            .replace(Regex("(?<![\\p{L}\\d])(دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|10|[2-9])\\s*(?:تا\\s*)?(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
                 hit.groupValues[1] + " درب " + if (hit.groupValues[2] == "راننده") "چپ" else "راست"
             }
             // Explicit rear/front after driver or passenger overrides the
