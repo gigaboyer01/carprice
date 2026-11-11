@@ -358,6 +358,7 @@ class PersianCarParser {
                 Regex("(?<![\\p{L}])یکی(?:\\s*(?:شون|شان|ش|از))?(?![\\p{L}])")
                     .containsMatchIn(clause)) {
                 bodyConflicts += "قطعه نامشخص"
+                changed += "وضعیت بدنه"
                 warnings += "«یکی از قطعات» آسیب‌دیده ذکر شد، اما قطعه و محل دقیق روشن نیست؛ مشخص کن."
             }
             for ((index, hit) in ordered.withIndex()) {
@@ -536,6 +537,7 @@ class PersianCarParser {
         result = result.copy(notes = (remainingNotes + warnings).distinct().filterNot {
             it.startsWith("تعداد ") ||
                 it.contains("چند وضعیت متفاوت") || it.contains("در یک پیام متناقض") ||
+                it.startsWith("«یکی از قطعات»") ||
                 (it.startsWith("محل دقیق") &&
                     result.pendingBodyGroups.none { it.remaining > 0 } &&
                     result.parts.keys.none { name -> "نامشخص" in name })
