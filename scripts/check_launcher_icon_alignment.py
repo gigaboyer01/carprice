@@ -21,10 +21,10 @@ assert foreground.tag == "inset", "Foreground must have a single shared inset"
 assert foreground.get(NS + "inset") == "13%", "Unexpected launcher icon scale"
 bitmap = foreground.find("bitmap")
 assert bitmap is not None
-assert bitmap.get(NS + "src") == "@drawable/carprice_logo_black"
+assert bitmap.get(NS + "src") == "@drawable/brand_logo_black"
 assert bitmap.get(NS + "gravity") == "fill"
 
-logo_path = ROOT / "drawable-nodpi/carprice_logo_black.png"
+logo_path = ROOT / "drawable-nodpi/brand_logo_black.png"
 with logo_path.open("rb") as f:
     header = f.read(24)
 assert header[:8] == b"\x89PNG\r\n\x1a\n"

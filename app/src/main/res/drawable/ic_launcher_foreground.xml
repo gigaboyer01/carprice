@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Shared artwork for the normal and themed (monochrome) adaptive launcher icons.
-     The car/star mark fills the adaptive safe zone without clipping the car tips. -->
+<!-- Original AutoMa launcher wordmark, enlarged with one shared scale for
+     normal, round and Android 13+ monochrome adaptive icons. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:inset="13%">
     <bitmap
-        android:src="@drawable/carprice_logo_black"
+        android:src="@drawable/brand_logo_black"
         android:gravity="fill" />
 </inset>
