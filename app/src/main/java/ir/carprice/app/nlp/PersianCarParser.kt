@@ -69,6 +69,11 @@ class PersianCarParser {
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
         val t = KeyboardCorrection.correct(normalize(message))
+            // A numbered door group on the driver/passenger side is NOT one
+            // front door. Keep its side constraint for all numbered slots.
+            .replace(Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
+                hit.groupValues[1] + " درب " + if (hit.groupValues[2] == "راننده") "چپ" else "راست"
+            }
             // Explicit rear/front after driver or passenger overrides the
             // front-door shorthand ("درب شاگرد عقب" must be rear right).
             .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)\\s*(جلو|عقب)(?![\\p{L}])")) { hit ->
@@ -437,7 +442,10 @@ class PersianCarParser {
                 val kind = if (quantityMention.groupValues[2] == "گلگیر") "گلگیر" else "درب"
                 val following = clause.substring(quantityMention.range.last + 1)
                 if (kind == "درب" && Regex("^\\s*(?:موتور|صندوق)(?![\\p{L}])").containsMatchIn(following)) continue
-                val area = Regex("^\\s*(جلو|عقب)(?![\\p{L}])").find(following)?.groupValues?.get(1)
+                val modifiers = Regex("^\\s*(?:(?:سمت|جلو|عقب|چپ|راست)\\s*){1,4}")
+                    .find(following)?.value.orEmpty()
+                val area = Regex("(?<![\\p{L}])(?:جلو|عقب)(?![\\p{L}])").find(modifiers)?.value
+                val side = Regex("(?<![\\p{L}])(?:چپ|راست)(?![\\p{L}])").find(modifiers)?.value
                 val mentionedHit = ordered.firstOrNull { it.start >= quantityMention.range.first &&
                     it.start < (counts.getOrNull(i + 1)?.range?.first ?: clause.length) &&
                     it.name.startsWith(kind) }
@@ -452,9 +460,14 @@ class PersianCarParser {
                     nextParts.remove(matching.name)
                     nextChassisSeverities.remove(matching.name)
                 }
-                pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity)
+                pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity, side)
                 changed += "وضعیت بدنه"
-                if (quantity > (if (area == null) 4 else 2)) {
+                val capacity = when {
+                    area != null && side != null -> 1
+                    area != null || side != null -> 2
+                    else -> 4
+                }
+                if (quantity > capacity) {
                     warnings += "تعداد $quantity $kind ${area.orEmpty()} از تعداد قطعات ممکن بیشتر است؛ اطلاعات را اصلاح کن."
                 } else {
                     warnings += "تعداد $quantity $kind ${area.orEmpty()} ثبت شد؛ محل تک‌تک قطعات باید مشخص شود."

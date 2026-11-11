@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** Explicit, versioned local JSON for immutable history snapshots. */
 object SessionJson {
     fun spec(value: VehicleSpec): String = JSONObject().apply {
-        put("version", 4)
+        put("version", 5)
         put("carKey", value.carKey ?: JSONObject.NULL)
         put("year", value.year ?: JSONObject.NULL)
         put("mileage", value.mileage ?: JSONObject.NULL)
@@ -24,6 +24,7 @@ object SessionJson {
                 put("id", group.id)
                 put("kind", group.kind)
                 put("area", group.area ?: JSONObject.NULL)
+                put("side", group.side ?: JSONObject.NULL)
                 put("state", group.state.name)
                 put("quantity", group.quantity)
                 put("selected", JSONArray(group.selected))
@@ -61,12 +62,13 @@ object SessionJson {
                 val state = runCatching { PartState.valueOf(item.optString("state")) }.getOrNull()
                 val quantity = item.optInt("quantity")
                 val area = item.optString("area").takeIf { it == "جلو" || it == "عقب" }
+                val side = item.optString("side").takeIf { it == "چپ" || it == "راست" }
                 if (id <= 0 || kind !in setOf("درب", "گلگیر") || state == null || quantity !in 1..4)
                     return@mapNotNull null
                 val selections = item.optJSONArray("selected")?.let { selections ->
                     (0 until selections.length()).map { selections.optString(it) }
                 }.orEmpty().distinct().filter { it.isNotBlank() }.take(quantity)
-                PendingBodyGroup(id, kind, area, state, quantity, selections)
+                PendingBodyGroup(id, kind, area, state, quantity, selections, side)
             }
         }.orEmpty()
         val bodyConflicts = obj.optJSONArray("bodyConflicts")?.let { arr ->
