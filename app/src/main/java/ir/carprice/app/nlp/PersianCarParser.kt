@@ -83,9 +83,16 @@ class PersianCarParser {
         val unclassifiedChassis = previous.parts.filter { (key, state) ->
             key.startsWith("شاسی") && state == PartState.HIT && key !in previous.chassisSeverities
         }.keys
-        if (unclassifiedChassis.size == 1 && severityFollowup != null &&
-            !Regex("کاپوت|گلگیر|سقف|درب|صندوق|سینی|ستون|اتاق").containsMatchIn(t)) {
-            val target = unclassifiedChassis.single()
+        val chassisTargets = previous.parts.filter { (key, state) ->
+            key.startsWith("شاسی") && state == PartState.HIT
+        }.keys
+        val correctsSeverity = Regex("^(?:نه\\s+)?(?:جزیی+|جزئی|جزی|خفیف|سطحی|مختصر|متوسط|معمولی|شدید)(?:\\s+بود)?$").matches(t) ||
+            Regex("اشتباه|در واقع|اصلاح").containsMatchIn(t)
+        if (chassisTargets.size == 1 && severityFollowup != null &&
+            (chassisTargets.single() !in previous.chassisSeverities || correctsSeverity) &&
+            !Regex("کاپوت|گلگیر|سقف|درب|صندوق|سینی|ستون|اتاق").containsMatchIn(t) &&
+            (!t.contains("شاسی") || t.contains(chassisTargets.single()))) {
+            val target = chassisTargets.single()
             return ParseResult(
                 previous.copy(chassisSeverities = previous.chassisSeverities + (target to severityFollowup)),
                 listOf("شدت آسیب شاسی")
