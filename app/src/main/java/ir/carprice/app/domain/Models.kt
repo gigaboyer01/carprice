@@ -125,7 +125,9 @@ data class VehicleSpec(
     val modelSlug: String? = null,
     val selectedModelName: String? = null,
     val selectedBrandName: String? = null,
-    val mileageIsDefault: Boolean = false
+    val mileageIsDefault: Boolean = false,
+    val pendingBodyGroups: List<PendingBodyGroup> = emptyList(),
+    val bodyConflicts: Set<String> = emptySet()
 ) {
     val car get() = CarCatalog.byKey(carKey)
     val ready get() = car != null && year != null

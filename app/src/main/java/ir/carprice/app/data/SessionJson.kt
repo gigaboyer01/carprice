@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** Explicit, versioned local JSON for immutable history snapshots. */
 object SessionJson {
     fun spec(value: VehicleSpec): String = JSONObject().apply {
-        put("version", 3)
+        put("version", 4)
         put("carKey", value.carKey ?: JSONObject.NULL)
         put("year", value.year ?: JSONObject.NULL)
         put("mileage", value.mileage ?: JSONObject.NULL)
@@ -18,6 +18,17 @@ object SessionJson {
         put("parts", JSONObject().also { obj -> value.parts.forEach { (key, state) -> obj.put(key, state.name) } })
         put("chassisSeverities", JSONObject().also { obj -> value.chassisSeverities.forEach { (key, state) -> obj.put(key, state.name) } })
         put("notes", JSONArray(value.notes))
+        put("bodyConflicts", JSONArray(value.bodyConflicts.sorted()))
+        put("pendingBodyGroups", JSONArray().apply { value.pendingBodyGroups.forEach { group ->
+            put(JSONObject().apply {
+                put("id", group.id)
+                put("kind", group.kind)
+                put("area", group.area ?: JSONObject.NULL)
+                put("state", group.state.name)
+                put("quantity", group.quantity)
+                put("selected", JSONArray(group.selected))
+            })
+        } })
         put("modelId", value.modelId ?: JSONObject.NULL)
         put("typeId", value.typeId ?: JSONObject.NULL)
         put("brandSlug", value.brandSlug ?: JSONObject.NULL)
@@ -42,6 +53,26 @@ object SessionJson {
             }
         }
         val notes = obj.optJSONArray("notes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val pending = obj.optJSONArray("pendingBodyGroups")?.let { arr ->
+            (0 until arr.length()).mapNotNull { index ->
+                val item = arr.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optInt("id")
+                val kind = item.optString("kind")
+                val state = runCatching { PartState.valueOf(item.optString("state")) }.getOrNull()
+                val quantity = item.optInt("quantity")
+                val area = item.optString("area").takeIf { it == "جلو" || it == "عقب" }
+                if (id <= 0 || kind !in setOf("درب", "گلگیر") || state == null || quantity !in 1..4)
+                    return@mapNotNull null
+                val selections = item.optJSONArray("selected")?.let { selections ->
+                    (0 until selections.length()).map { selections.optString(it) }
+                }.orEmpty().distinct().filter { it.isNotBlank() }.take(quantity)
+                PendingBodyGroup(id, kind, area, state, quantity, selections)
+                    .takeIf { it.remaining > 0 }
+            }
+        }.orEmpty()
+        val bodyConflicts = obj.optJSONArray("bodyConflicts")?.let { arr ->
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        }.orEmpty()
         VehicleSpec(
             carKey = obj.optString("carKey").takeIf { it.isNotBlank() && it != "null" },
             year = obj.optInt("year").takeIf { it != 0 },
@@ -53,6 +84,8 @@ object SessionJson {
             chassisSeverities = chassisSeverities,
             overall = obj.optString("overall").takeIf { it.isNotBlank() && it != "null" },
             notes = notes,
+            pendingBodyGroups = pending,
+            bodyConflicts = bodyConflicts,
             modelId = if (obj.isNull("modelId") || !obj.has("modelId")) null else obj.optInt("modelId"),
             typeId = if (obj.isNull("typeId") || !obj.has("typeId")) null else obj.optInt("typeId"),
             brandSlug = obj.optString("brandSlug").takeIf { it.isNotBlank() && it != "null" },
