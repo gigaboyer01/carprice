@@ -99,6 +99,13 @@ class BodyConditionClarificationTest {
         assertEquals(PartState.PAINTED, next.spec.parts["کاپوت"])
     }
 
+    @Test fun wholeCarPaintClaimsAreHandledConservatively() {
+        assertEquals("بدنه بدون رنگ (طبق گفته کاربر)", parser.parse("ماشین فابریکه").spec.overall)
+        assertEquals("بدنه بدون رنگ (طبق گفته کاربر)", parser.parse("هیچ جای ماشین رنگ نداره").spec.overall)
+        assertEquals("بدنه تمام‌رنگ (طبق گفته کاربر)", parser.parse("بدنه کامل رنگ شده").spec.overall)
+        assertNull(parser.parse("تمام بدنه سالم").spec.overall)
+    }
+
     @Test fun pdrIsNotMisclassifiedAsRepaintedOrReplaced() {
         val body = parser.parse("کاپوت صافکاری بدون رنگ")
         assertEquals(PartState.PAINTLESS_REPAIRED, body.spec.parts["کاپوت"])

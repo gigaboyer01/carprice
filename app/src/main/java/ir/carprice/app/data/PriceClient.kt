@@ -193,7 +193,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             }
             if (unsupported.isNotEmpty() || (spec.overall?.contains("دوررنگ") == true || spec.overall?.contains("تمام‌رنگ") == true)) {
                 throw ServiceException("unavailable", "سرویس برای این وضعیت‌ها پارامتر تأییدشده ندارد: " +
-                    (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") })).joinToString("، ") +
+                    (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") || it.contains("تمام‌رنگ") })).joinToString("، ") +
                     ". وضعیت دقیق قطعات را به صورت رنگ‌شده یا تعویض‌شده مشخص کنید.")
             }
             if (spec.notes.isNotEmpty()) throw ServiceException(
