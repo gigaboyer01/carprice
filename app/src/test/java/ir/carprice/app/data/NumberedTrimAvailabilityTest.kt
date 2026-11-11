@@ -62,7 +62,11 @@ class NumberedTrimAvailabilityTest {
         val parser = PersianCarParser()
         val previous = parser.parse("پژو ۲۰۶ مدل ۱۳۹۸ تیپ ۲ سفید ۱۰ هزار کار کاپوت رنگ شده").spec.copy(modelId = 72)
         val corrected = parser.parse("کاپوت بیرنگ", previous).spec
-        assertEquals(PartState.ORIGINAL, corrected.parts["کاپوت"])
+        // A clean panel is not a stored part condition. Correcting the only
+        // damaged panel must not silently assume the entire car is unpainted.
+        assertFalse(corrected.parts.containsKey("کاپوت"))
+        assertTrue(corrected.parts.isEmpty())
+        assertNull(corrected.overall)
         var pricePath = ""
         val client = PriceClient { path -> when {
             path.contains("brand-model-search") -> """{"status":0,"result":{"models":[{"modelId":72,"modelName":"پژو 206","brandName":"پژو","brandEnglishName":"peugeot","modelEnglishName":"206"}]}}"""
@@ -72,10 +76,18 @@ class NumberedTrimAvailabilityTest {
                 """<script id="__NEXT_DATA__">{"props":{"pageProps":{"typeId":"11","kilometer":"10000","color":"ColorWhite","price":{"priceDown":100,"priceUp":200,"year":1398,"carModelId":72}}}}</script>"""
             }
         } }
-        val result = client.getBasePrice(corrected)
+        val incomplete = client.getBasePrice(corrected)
+        assertEquals("needs_choice", incomplete.status)
+        assertTrue(incomplete.detail, incomplete.detail.contains("وضعیت بدنه"))
+        assertTrue("Must not request a price without a confirmed overall body status", pricePath.isBlank())
+
+        // Only after the user explicitly confirms the entire body is unpainted
+        // may pricing proceed. There must never be a paid/damaged hood parameter.
+        val confirmed = corrected.copy(overall = "بدنه بدون رنگ (طبق گفته کاربر)")
+        val result = client.getBasePrice(confirmed)
         assertTrue(result.detail, result.available)
         assertTrue(pricePath.isNotBlank())
         assertFalse(pricePath.contains("Hood"))
-        assertFalse(pricePath.contains("bodycondition="))
+        assertTrue(pricePath, pricePath.contains("bodycondition=WithoutColor"))
     }
 }
