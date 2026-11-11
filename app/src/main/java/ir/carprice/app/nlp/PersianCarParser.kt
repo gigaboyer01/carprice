@@ -108,6 +108,10 @@ class PersianCarParser {
                 listOf("شدت آسیب شاسی")
             )
         }
+        BodyDamageResolver.chooseShortReply(previous, t)?.let { chosen ->
+            return ParseResult(chosen, listOf("وضعیت بدنه"),
+                choices = BodyDamageResolver.choices(chosen))
+        }
         val pendingLocation = previous.parts.keys.filter { "نامشخص" in it }
         if (pendingLocation.size == 1 && (Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t) ||
             partOptions(pendingLocation.single()).any { normalize(it) == t })) {
@@ -294,6 +298,12 @@ class PersianCarParser {
         }
         val nextParts = result.parts.toMutableMap()
         val nextChassisSeverities = result.chassisSeverities.toMutableMap()
+        var pendingGroups = result.pendingBodyGroups
+        val bodyConflicts = result.bodyConflicts.toMutableSet()
+        val mentionedStates = mutableMapOf<String, MutableSet<PartState>>()
+        val explicitlyLocated = mutableSetOf<String>()
+        val messageIsCorrection = Regex("(?<![\\p{L}])(?:نه|اشتباه|اصلاح|منظورم|در واقع)(?![\\p{L}])")
+            .containsMatchIn(t)
         if (Regex("^(?:بی|بدون)\\s*رنگ[.!؟?]*$").matches(t)) {
             if (nextParts.entries.removeAll { it.value == PartState.PAINTED }) changed += "وضعیت بدنه"
         }
@@ -334,7 +344,8 @@ class PersianCarParser {
             }.toList()
             for ((index, hit) in ordered.withIndex()) {
                 val nextStart = ordered.getOrNull(index + 1)?.start ?: clause.length + 1
-                val local = statuses.firstOrNull { it.start >= hit.end && it.start < nextStart }
+                val localCandidates = statuses.filter { it.start >= hit.end && it.start < nextStart }
+                val local = localCandidates.firstOrNull()
                 val shared = statuses.singleOrNull()?.takeIf { candidate ->
                     ordered.size > 1 && index < ordered.lastIndex && candidate.start >= ordered.last().end &&
                         Regex("(?<![\\p{L}])و(?![\\p{L}])").containsMatchIn(clause.substring(hit.end, ordered[index + 1].start)) &&
@@ -342,12 +353,31 @@ class PersianCarParser {
                 }
                 val prefixState = if (index == 0) statuses.lastOrNull { it.end <= hit.start && hit.start - it.end <= 3 } else null
                 val status = local ?: shared ?: prefixState
+                val panelStates = localCandidates.mapNotNull { it.state }.distinct()
+                if (panelStates.size > 1 && !messageIsCorrection) {
+                    bodyConflicts += hit.name
+                    warnings += "برای «${hit.name}» چند وضعیت متفاوت گفته شد؛ نوع آسیب را جداگانه اصلاح کن."
+                    continue
+                }
                 val isChassis = hit.name.startsWith("شاسی")
                 val chassisSection = if (ordered.count { it.name.startsWith("شاسی") } == 1)
                     clause else clause.substring(hit.start, (nextStart - 1).coerceAtMost(clause.length))
                 val severity = if (isChassis) ChassisPricing.detect(chassisSection) else null
                 val partState = status?.state ?: if (severity != null && isChassis) PartState.HIT else null
                 if (partState != null) {
+                    if ("نامشخص" !in hit.name) {
+                        explicitlyLocated += hit.name
+                        val priorStates = mentionedStates.getOrPut(hit.name) { mutableSetOf() }
+                        if (partState !in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED))
+                            priorStates += partState
+                        if (priorStates.size > 1 && !messageIsCorrection) {
+                            bodyConflicts += hit.name
+                            warnings += "وضعیت «${hit.name}» در یک پیام متناقض است؛ آن را اصلاح کن."
+                            nextParts.remove(hit.name)
+                            continue
+                        }
+                        if (priorStates.size <= 1) bodyConflicts.remove(hit.name)
+                    }
                     if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
                         nextParts.remove("گلگیر (محل نامشخص)")
                         if (hit.name.endsWith("چپ")) nextParts.remove("گلگیر چپ (محل نامشخص)")
@@ -390,39 +420,62 @@ class PersianCarParser {
                         warnings += "آسیب سازه‌ای ستون یا اتاق نیازمند کارشناسی جداگانه است؛ معادل تأییدشده برای قیمت‌گذاری ندارد."
                 }
             }
-            // An unresolved plural panel must not silently become one damaged
-            // panel. Preserve the quantity as a warning until all named panels
-            // have been supplied; pricing refuses specs with pending notes.
-            val countMatch = Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
-                .find(clause)
-            if (countMatch != null) {
-                val count = when (countMatch.groupValues[1]) {
+            // Recognize every explicitly counted panel group in the clause.
+            // Quantity is structured state, not merely a note: each selected
+            // panel consumes precisely one slot, in a subsequent explicit reply.
+            val countPattern = Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
+            val counts = countPattern.findAll(clause).toList()
+            for ((i, quantityMention) in counts.withIndex()) {
+                val quantity = when (quantityMention.groupValues[1]) {
                     "دو", "2" -> 2
                     "سه", "3" -> 3
                     else -> 4
                 }
-                val kind = if (countMatch.groupValues[2] == "گلگیر") "گلگیر" else "درب"
-                val located = ordered.map { it.name }
-                    .filter { it.startsWith(kind) && "نامشخص" !in it }
-                    .distinct().size
-                if (located < count) {
-                    warnings += "تعداد $count $kind آسیب‌دیده ذکر شده، اما محل دقیق تمام قطعات مشخص نیست؛ محل هر $kind را تعیین کن."
+                val kind = if (quantityMention.groupValues[2] == "گلگیر") "گلگیر" else "درب"
+                val following = clause.substring(quantityMention.range.last + 1)
+                if (kind == "درب" && Regex("^\\s*(?:موتور|صندوق)(?![\\p{L}])").containsMatchIn(following)) continue
+                val area = Regex("^\\s*(جلو|عقب)(?![\\p{L}])").find(following)?.groupValues?.get(1)
+                val matching = ordered.firstOrNull { it.start >= quantityMention.range.first &&
+                    it.name.startsWith(kind) && "نامشخص" in it.name }
+                val nextCountStart = counts.getOrNull(i + 1)?.range?.first ?: clause.length
+                val groupState = matching?.let { nextParts[it.name] } ?: statuses.firstOrNull {
+                    it.start >= quantityMention.range.last + 1 && it.start < nextCountStart
+                }?.state ?: statuses.singleOrNull()?.state
+                if (groupState == null || groupState in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
+                    warnings += "تعداد $quantity $kind ذکر شده، اما نوع آسیب به‌روشنی مشخص نیست."
+                    continue
+                }
+                if (matching != null) {
+                    nextParts.remove(matching.name)
+                    nextChassisSeverities.remove(matching.name)
+                }
+                pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity)
+                changed += "وضعیت بدنه"
+                if (quantity > if (area == null) 4 else 2) {
+                    warnings += "تعداد $quantity $kind ${area.orEmpty()} از تعداد قطعات ممکن بیشتر است؛ اطلاعات را اصلاح کن."
+                } else {
+                    warnings += "تعداد $quantity $kind ${area.orEmpty()} ثبت شد؛ محل تک‌تک قطعات باید مشخص شود."
                 }
             }
         }
         if (result.overall?.contains("بدنه بدون رنگ") == true &&
-            nextParts.values.any { it == PartState.PAINTED || it == PartState.REPLACED ||
-                it == PartState.REPAIRED }) {
+            (nextParts.values.any { it == PartState.PAINTED || it == PartState.REPLACED ||
+                it == PartState.REPAIRED } || pendingGroups.isNotEmpty())) {
             result = result.copy(overall = null)
             changed += "وضعیت کلی"
         }
         nextChassisSeverities.keys.retainAll(nextParts.filterValues { it == PartState.HIT }.keys)
-        if (nextParts != result.parts || nextChassisSeverities != result.chassisSeverities)
-            result = result.copy(parts = nextParts, chassisSeverities = nextChassisSeverities)
+        if (nextParts != result.parts || nextChassisSeverities != result.chassisSeverities ||
+            pendingGroups != result.pendingBodyGroups || bodyConflicts != result.bodyConflicts)
+            result = result.copy(parts = nextParts, chassisSeverities = nextChassisSeverities,
+                pendingBodyGroups = pendingGroups, bodyConflicts = bodyConflicts)
+        result = BodyDamageResolver.reconcile(result, explicitlyLocated)
         val remainingNotes = result.notes.filterNot { note ->
             note.startsWith("محل دقیق") && nextParts.keys.none { it.contains("نامشخص") }
         }
-        result = result.copy(notes = (remainingNotes + warnings).distinct().takeLast(10))
+        result = result.copy(notes = (remainingNotes + warnings).distinct().filterNot {
+            it.startsWith("تعداد ") || it.startsWith("وضعیت «") && result.bodyConflicts.isEmpty()
+        }.takeLast(10))
         val choices = vehicleMatch.alternatives.map { car ->
             PriceChoice(kind = "catalog", label = car.title, value = car.key)
         }.toMutableList()
@@ -431,6 +484,7 @@ class PersianCarParser {
             PriceChoice(kind = "part", label = it, part = unresolved, value = it)
         }
         choices += pendingBodyChoices
+        choices += BodyDamageResolver.choices(result)
         return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
 
