@@ -273,9 +273,19 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                     )
                 )
             }
-            if (unsupported.isNotEmpty() || (spec.overall?.contains("دوررنگ") == true || spec.overall?.contains("تمام‌رنگ") == true)) {
+            if (spec.overall?.contains("دوررنگ") == true) {
+                // Perimeter-only paint: four doors + four fenders + hood + trunk.
+                // Roof and structural pillars are intentionally excluded.
+                val perimeter = listOf("کاپوت", "صندوق",
+                    "درب جلو چپ", "درب جلو راست", "درب عقب چپ", "درب عقب راست",
+                    "گلگیر جلو چپ", "گلگیر جلو راست", "گلگیر عقب چپ", "گلگیر عقب راست")
+                if (perimeter.any { spec.parts[it] != PartState.PAINTED }) throw ServiceException(
+                    "needs_choice", "دوررنگ ثبت شده اما وضعیت همه قطعات محیطی یکسان نیست؛ مشخصات را اصلاح کن."
+                )
+            }
+            if (unsupported.isNotEmpty() || spec.overall?.contains("تمام‌رنگ") == true) {
                 throw ServiceException("unavailable", "سرویس برای این وضعیت‌ها پارامتر تأییدشده ندارد: " +
-                    (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") || it.contains("تمام‌رنگ") })).joinToString("، ") +
+                    (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("تمام‌رنگ") })).joinToString("، ") +
                     ". وضعیت دقیق قطعات را به صورت رنگ‌شده یا تعویض‌شده مشخص کنید.")
             }
             if (spec.notes.isNotEmpty()) throw ServiceException(
