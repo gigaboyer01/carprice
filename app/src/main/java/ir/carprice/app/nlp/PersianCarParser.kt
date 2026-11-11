@@ -68,6 +68,9 @@ class PersianCarParser {
     )
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
+        // Independent offline semantic pass; the existing parser still owns
+        // make/model, year, mileage, color, chassis and trim extraction.
+        val bodySemantic = LocalBodySemanticEngine.interpret(message, previous)
         val t = KeyboardCorrection.correct(normalize(message))
             // A numbered door group on the driver/passenger side is NOT one
             // front door. Keep its side constraint for all numbered slots.
@@ -542,6 +545,30 @@ class PersianCarParser {
                     result.pendingBodyGroups.none { it.remaining > 0 } &&
                     result.parts.keys.none { name -> "نامشخص" in name })
         }.takeLast(10))
+        if (bodySemantic != null) {
+            // Only overwrite the body ontology. Legacy non-body damage (e.g.
+            // chassis/sill), car, year, mileage and trim are not affected.
+            val nonBody = result.parts.filterKeys { !LocalBodySemanticEngine.owns(it) }
+            val body = bodySemantic.spec.parts.filterKeys { LocalBodySemanticEngine.owns(it) }
+            val nonBodyConflicts = result.bodyConflicts.filterNot { LocalBodySemanticEngine.owns(it) }
+            val legacyNotes = result.notes.filterNot { note ->
+                note.startsWith("تعداد ") ||
+                    (note.startsWith("محل دقیق") &&
+                        listOf("درب", "گلگیر", "کاپوت", "صندوق").any { note.contains(it) })
+            }
+            result = result.copy(
+                parts = nonBody + body,
+                overall = bodySemantic.spec.overall,
+                pendingBodyGroups = bodySemantic.spec.pendingBodyGroups,
+                bodyConflicts = (nonBodyConflicts + bodySemantic.spec.bodyConflicts).toSet(),
+                notes = (legacyNotes + bodySemantic.spec.notes).distinct().takeLast(10)
+            )
+            changed += "وضعیت بدنه"
+            warnings.removeAll { it.startsWith("تعداد ") ||
+                (it.startsWith("محل دقیق") && listOf("درب", "گلگیر", "کاپوت", "صندوق")
+                    .any { bodyName -> bodyName in it }) }
+            warnings += bodySemantic.warnings
+        }
         val choices = vehicleMatch.alternatives.map { car ->
             PriceChoice(kind = "catalog", label = car.title, value = car.key)
         }.toMutableList()
@@ -549,7 +576,8 @@ class PersianCarParser {
         if (unresolved != null) choices += partOptions(unresolved).map {
             PriceChoice(kind = "part", label = it, part = unresolved, value = it)
         }
-        choices += pendingBodyChoices
+        choices += if (bodySemantic == null) pendingBodyChoices else
+            pendingBodyChoices.filterNot { it.part != null && LocalBodySemanticEngine.owns(it.part) }
         choices += BodyDamageResolver.choices(result)
         return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
