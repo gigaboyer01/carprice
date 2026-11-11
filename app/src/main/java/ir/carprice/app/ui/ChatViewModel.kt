@@ -144,6 +144,9 @@ class ChatViewModel(
             parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
             parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
+            parsed.changed.contains("وضعیت بدنه") && spec.parts == session.spec.parts &&
+                spec.overall == session.spec.overall ->
+                "این قطعه وضعیت آسیب ثبت‌شده‌ای ندارد؛ آیتم جدیدی به فهرست بدنه اضافه نشد."
             parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. نام تیپ، سال، کارکرد یا وضعیت دقیق قطعه را بنویس."
             else -> "ثبت شد: ${parsed.changed.joinToString("، ")}. اطلاعات زیر را بررسی کن. برای تغییر هر بخش فقط یک پیام جدید بنویس."
         }

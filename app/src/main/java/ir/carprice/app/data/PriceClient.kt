@@ -191,7 +191,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                     options.map { PriceChoice(kind = "part", label = it, part = ambiguous, value = it) }
                 )
             }
-            if (unsupported.isNotEmpty() || spec.overall?.contains("دوررنگ") == true) {
+            if (unsupported.isNotEmpty() || (spec.overall?.contains("دوررنگ") == true || spec.overall?.contains("تمام‌رنگ") == true)) {
                 throw ServiceException("unavailable", "سرویس برای این وضعیت‌ها پارامتر تأییدشده ندارد: " +
                     (unsupported.keys + listOfNotNull(spec.overall?.takeIf { it.contains("دوررنگ") })).joinToString("، ") +
                     ". وضعیت دقیق قطعات را به صورت رنگ‌شده یا تعویض‌شده مشخص کنید.")

@@ -278,11 +278,19 @@ class PersianCarParser {
             }
             val ordered = hits.sortedBy { it.start }
             val explicitWholeBody = Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:بی\\s*رنگ|بدون\\s*رنگ(?:\\s*شدگی)?)(?![\\p{L}])").containsMatchIn(clause)
-            val noPaint = Regex("(?<![\\p{L}])(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?:ه)?(?![\\p{L}])")
+            val noPaint = Regex("(?<![\\p{L}])(?:(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?:ه)?|رنگ\\s*(?:نداره|ندارد|نخورده|نشده))(?![\\p{L}])")
                 .findAll(clause).any { hit ->
                     !Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(clause.substring(hit.range.last + 1))
                 }
-            if ((explicitWholeBody || (noPaint && ordered.isEmpty())) &&
+            val globalFactoryPaint = ordered.isEmpty() &&
+                Regex("(?<![\\p{L}])فابریک(?:ه|هست|است)?(?![\\p{L}])").containsMatchIn(clause)
+            val globalAllPaint = ordered.isEmpty() &&
+                Regex("(?:بدنه|ماشین|خودرو)\\s*(?:کامل\\s*)?رنگ\\s*(?:شده|خورده)|(?:تمام|همه)\\s*(?:بدنه|ماشین|خودرو)\\s*رنگ").containsMatchIn(clause)
+            if (globalAllPaint) {
+                result = result.copy(overall = "بدنه تمام‌رنگ (طبق گفته کاربر)")
+                changed += "وضعیت کلی"
+            }
+            if ((explicitWholeBody || globalFactoryPaint || (noPaint && ordered.isEmpty())) && !globalAllPaint &&
                 !Regex("(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)(?![\\p{L}])").containsMatchIn(clause)) {
                 result = result.copy(overall = "بدنه بدون رنگ (طبق گفته کاربر)")
                 changed += "وضعیت کلی"
