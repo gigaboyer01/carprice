@@ -27,7 +27,7 @@ class ConversationFlowAuditTest {
 
     @Test fun partCorrectionPreservesOtherFields() {
         val result = interpreter.parse("کاپوت سالمه", session())
-        assertEquals(PartState.HEALTHY, result.spec.parts["کاپوت"])
+        assertFalse(result.spec.parts.containsKey("کاپوت"))
         assertEquals(old.mileage, result.spec.mileage)
         assertEquals(old.carKey, result.spec.carKey)
     }

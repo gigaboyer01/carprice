@@ -47,8 +47,8 @@ class PersianCarParserTest {
 
     @Test fun negationMustNotBecomePainted() {
         val r = parser.parse("کاپوت رنگ نیست، شاسی سالم")
-        assertEquals(PartState.ORIGINAL, r.spec.parts["کاپوت"])
-        assertEquals(PartState.HEALTHY, r.spec.parts["شاسی (محل نامشخص)"])
+        assertFalse(r.spec.parts.containsKey("کاپوت"))
+        assertTrue(r.spec.parts.isEmpty())
     }
 
     @Test fun missingBodyInfoIsUnknown() {
@@ -60,7 +60,7 @@ class PersianCarParserTest {
     @Test fun correctsDamageWithoutResettingOtherParts() {
         val initial = parser.parse("کاپوت تعویض، گلگیر جلو راست رنگ")
         val changed = parser.parse("کاپوت سالمه", initial.spec)
-        assertEquals(PartState.HEALTHY, changed.spec.parts["کاپوت"])
+        assertFalse(changed.spec.parts.containsKey("کاپوت"))
         assertEquals(PartState.PAINTED, changed.spec.parts["گلگیر جلو راست"])
     }
 
@@ -68,7 +68,7 @@ class PersianCarParserTest {
         val first = parser.parse("کاپوت رنگ شده، گلگیر جلو راست رنگ شده")
         for (correction in listOf("کاپوت بیرنگ", "کاپوت بی‌رنگه", "کاپوت بی رنگ", "کاپوت بدونرنگ", "کاپوت رنگنخورده")) {
             val updated = parser.parse(correction, first.spec).spec
-            assertEquals(correction, PartState.ORIGINAL, updated.parts["کاپوت"])
+            assertFalse(correction, updated.parts.containsKey("کاپوت"))
             assertEquals(correction, PartState.PAINTED, updated.parts["گلگیر جلو راست"])
             assertNull(correction, updated.overall)
         }

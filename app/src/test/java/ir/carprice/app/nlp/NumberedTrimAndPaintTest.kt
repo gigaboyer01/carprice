@@ -31,7 +31,7 @@ class NumberedTrimAndPaintTest {
     @Test fun noPaintOnOnePanelIsNotClaimedForWholeCar() {
         val result = parser.parse("پژو ۲۰۶ مدل ۱۳۹۸ کاپوت بدون رنگ")
         assertNull(result.spec.overall)
-        assertEquals(PartState.ORIGINAL, result.spec.parts["کاپوت"])
+        assertFalse(result.spec.parts.containsKey("کاپوت"))
     }
     @Test fun aNegatedNoPaintStatementIsNotAsserted() {
         assertNull(parser.parse("پژو ۲۰۶ مدل ۱۳۹۸ بدون رنگ نیست").spec.overall)
