@@ -346,7 +346,7 @@ class PersianCarParser {
         }
         if (result.overall?.contains("بدنه بدون رنگ") == true &&
             nextParts.values.any { it == PartState.PAINTED || it == PartState.REPLACED ||
-                it == PartState.REPAIRED || it == PartState.PAINTLESS_REPAIRED }) {
+                it == PartState.REPAIRED }) {
             result = result.copy(overall = null)
             changed += "وضعیت کلی"
         }
