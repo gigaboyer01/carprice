@@ -158,18 +158,39 @@ class BodyDamageAdversarial100Test {
                     scenario.input.contains("سه") || scenario.input.contains("۳") -> 3
                     else -> 2
                 }
-                val group = result.spec.pendingBodyGroups.singleOrNull { it.remaining > 0 }
-                if (group == null || group.kind != kind || group.area != area ||
-                    group.state != state || group.quantity != count || group.selected.isNotEmpty()) {
-                    failures += "#${index + 1} [counts] ${scenario.input}: " +
-                        "expected structured count $count $kind $area $state, got ${result.spec.pendingBodyGroups}"
+                // When the count equals the physical set of matching panels,
+                // there is no ambiguity and no prompt should be shown.
+                val locations = (if (kind == "درب") listOf(
+                    "درب جلو چپ", "درب جلو راست", "درب عقب چپ", "درب عقب راست"
+                ) else listOf(
+                    "گلگیر جلو چپ", "گلگیر جلو راست", "گلگیر عقب چپ", "گلگیر عقب راست"
+                )).filter { area == null || it.contains(area) }
+                if (count == locations.size) {
+                    if (result.spec.parts.filterKeys { it in locations } !=
+                        locations.associateWith { state }) {
+                        failures += "#${index + 1} [counts] ${scenario.input}: " +
+                            "full count must resolve all parts without guessing; actual=${result.spec.parts}"
+                    }
+                    if (result.spec.pendingBodyGroups.any { it.remaining > 0 } ||
+                        result.choices.any { it.kind == "count_part" }) {
+                        failures += "#${index + 1} [counts] ${scenario.input}: " +
+                            "full physical set must not ask another location"
+                    }
+                } else {
+                    val group = result.spec.pendingBodyGroups.singleOrNull { it.remaining > 0 }
+                    if (group == null || group.kind != kind || group.area != area ||
+                        group.state != state || group.quantity != count || group.selected.isNotEmpty()) {
+                        failures += "#${index + 1} [counts] ${scenario.input}: " +
+                            "expected count $count $kind $area $state, got ${result.spec.pendingBodyGroups}"
+                    }
+                    if (result.choices.none { it.kind == "count_part" }) {
+                        failures += "#${index + 1} [counts] ${scenario.input}: " +
+                            "unresolved location has no clarification"
+                    }
                 }
                 if (result.spec.parts.keys.any { "نامشخص" in it }) {
                     failures += "#${index + 1} [counts] ${scenario.input}: " +
-                        "counted claim must not be collapsed into one anonymous panel: ${result.spec.parts}"
-                }
-                if (result.choices.none { it.kind == "count_part" }) {
-                    failures += "#${index + 1} [counts] ${scenario.input}: missing counted-location choices"
+                        "counted claim must not collapse into one anonymous panel"
                 }
             } else {
                 for ((part, state) in expected) {
