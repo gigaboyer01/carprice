@@ -342,6 +342,7 @@ class PersianCarParser {
             val statuses = stateTokens.findAll(clause).map {
                 StateHit(classify(it.value), it.range.first, it.range.last + 1)
             }.toList()
+            val assignedStates = mutableMapOf<Int, PartState>()
             for ((index, hit) in ordered.withIndex()) {
                 val nextStart = ordered.getOrNull(index + 1)?.start ?: clause.length + 1
                 val localCandidates = statuses.filter { it.start >= hit.end && it.start < nextStart }
@@ -365,6 +366,7 @@ class PersianCarParser {
                 val severity = if (isChassis) ChassisPricing.detect(chassisSection) else null
                 val partState = status?.state ?: if (severity != null && isChassis) PartState.HIT else null
                 if (partState != null) {
+                    assignedStates[hit.start] = partState
                     if ("نامشخص" !in hit.name) {
                         explicitlyLocated += hit.name
                         val priorStates = mentionedStates.getOrPut(hit.name) { mutableSetOf() }
@@ -435,12 +437,12 @@ class PersianCarParser {
                 val following = clause.substring(quantityMention.range.last + 1)
                 if (kind == "درب" && Regex("^\\s*(?:موتور|صندوق)(?![\\p{L}])").containsMatchIn(following)) continue
                 val area = Regex("^\\s*(جلو|عقب)(?![\\p{L}])").find(following)?.groupValues?.get(1)
-                val matching = ordered.firstOrNull { it.start >= quantityMention.range.first &&
-                    it.name.startsWith(kind) && "نامشخص" in it.name }
-                val nextCountStart = counts.getOrNull(i + 1)?.range?.first ?: clause.length
-                val groupState = matching?.let { nextParts[it.name] } ?: statuses.firstOrNull {
-                    it.start >= quantityMention.range.last + 1 && it.start < nextCountStart
-                }?.state ?: statuses.singleOrNull()?.state
+                val mentionedHit = ordered.firstOrNull { it.start >= quantityMention.range.first &&
+                    it.start < (counts.getOrNull(i + 1)?.range?.first ?: clause.length) &&
+                    it.name.startsWith(kind) }
+                val matching = mentionedHit?.takeIf { "نامشخص" in it.name }
+                val groupState = mentionedHit?.let { assignedStates[it.start] }
+                    ?: statuses.singleOrNull()?.state?.takeIf { ordered.size <= 1 }
                 if (groupState == null || groupState in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
                     warnings += "تعداد $quantity $kind ذکر شده، اما نوع آسیب به‌روشنی مشخص نیست."
                     continue
