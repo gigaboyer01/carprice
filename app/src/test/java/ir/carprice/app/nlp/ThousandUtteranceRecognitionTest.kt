@@ -173,10 +173,16 @@ class ThousandUtteranceRecognitionTest {
                 val parsed = parser.parse(text)
                 assertNull("Must not guess: $text", parsed.spec.carKey)
                 when (challenge.expected) {
-                    Expected.AMBIGUOUS, Expected.BRAND_ONLY -> {
-                        assertTrue("Must offer model choices: $text", parsed.choices.size >= 2)
-                        assertTrue("Choices must be catalog models: $text",
-                            parsed.choices.all { it.kind == "catalog" })
+                    Expected.AMBIGUOUS -> {
+                        assertTrue("Ambiguous model must offer at least two choices: $text",
+                            parsed.choices.size >= 2)
+                        assertTrue(parsed.choices.all { it.kind == "catalog" })
+                    }
+                    Expected.BRAND_ONLY -> {
+                        // Some brands have only one supported catalog model (e.g., Citroen).
+                        assertTrue("A brand is not an identified model: $text",
+                            parsed.choices.isNotEmpty())
+                        assertTrue(parsed.choices.all { it.kind == "catalog" })
                     }
                     Expected.BRAND_CONFLICT ->
                         assertTrue("Must warn about mismatch: $text", parsed.warnings.isNotEmpty())
