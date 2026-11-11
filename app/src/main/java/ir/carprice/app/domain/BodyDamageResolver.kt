@@ -79,7 +79,8 @@ object BodyDamageResolver {
         val possibilities = choices(spec)
         val matching = possibilities.filter { choice ->
             val full = choice.value.orEmpty()
-            normalized == full || normalized == full.substringAfter(' ')
+            normalized == full || normalized == full.substringAfter(' ') ||
+                normalized == full.substringAfterLast(' ')
         }
         return matching.singleOrNull()?.let { select(spec, it) }
     }
@@ -101,6 +102,13 @@ object BodyDamageResolver {
     fun cleanCountNotes(spec: VehicleSpec): VehicleSpec {
         // Count claims are authoritative in the structured list; never keep a
         // stale warning after the last pending location has been confirmed.
-        return spec.copy(notes = spec.notes.filterNot { it.startsWith("تعداد ") })
+        val hasUnresolved = spec.pendingBodyGroups.isNotEmpty() ||
+            spec.parts.keys.any { "نامشخص" in it }
+        return spec.copy(notes = spec.notes.filterNot {
+            it.startsWith("تعداد ") ||
+                (!hasUnresolved && it.startsWith("محل دقیق")) ||
+                it.contains("چند وضعیت متفاوت") ||
+                it.contains("در یک پیام متناقض")
+        })
     }
 }
