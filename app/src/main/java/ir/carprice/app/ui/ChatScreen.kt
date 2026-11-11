@@ -14,7 +14,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DarkMode
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material3.*
@@ -31,9 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,9 +48,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import ir.carprice.app.data.HistoryEntity
 import ir.carprice.app.R
+import ir.carprice.app.BuildConfig
 import ir.carprice.app.domain.*
 import ir.carprice.app.theme.ChatInputDark
 import ir.carprice.app.theme.ChatInputLight
@@ -53,12 +61,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
     val drawer = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val imeSource = WindowInsets.imeAnimationSource.getBottom(density)
+    val imeTarget = WindowInsets.imeAnimationTarget.getBottom(density)
+    val measuredImePeak = maxOf(imeBottom, imeSource, imeTarget)
+    val examplesProgress = if (measuredImePeak == 0) 1f else
+        (1f - imeBottom.toFloat() / measuredImePeak).coerceIn(0f, 1f)
+    val imeVisible = imeBottom > 0
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
@@ -98,16 +114,20 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                 .safeDrawingPadding()
         ) {
             ChatHeader(
-                subtitle = state.session.spec.car?.title ?: "دستیار تخمین قیمت خودرو",
+                inChat = state.session.messages.isNotEmpty(),
                 darkMode = state.darkMode,
                 onHistory = { scope.launch { drawer.open() } },
                 onNewChat = viewModel::newChat,
                 onTheme = viewModel::toggleTheme
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            if (state.session.messages.isNotEmpty() && state.session.spec.car != null) {
+                PinnedVehicle(state.session.spec)
+            }
             if (state.session.messages.isEmpty()) {
                 WelcomePanel(
                     modifier = Modifier.weight(1f),
+                    examplesProgress = examplesProgress,
                     onExample = viewModel::send
                 )
             } else {
@@ -151,13 +171,14 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
 @Composable
 private fun BrandMark(modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.red < 0.2f
-    Image(painter = painterResource(if (dark) R.drawable.carprice_logo_white else R.drawable.carprice_logo_black),
-        contentDescription = null, modifier = modifier, colorFilter = ColorFilter.tint(if (dark) Color.White else Color.Black))
+    Image(painter = painterResource(if (dark) R.drawable.brand_logo_white else R.drawable.brand_logo_black),
+        contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop,
+        colorFilter = ColorFilter.tint(if (dark) Color.White else Color.Black))
 }
 
 @Composable
 private fun ChatHeader(
-    subtitle: String,
+    inChat: Boolean,
     darkMode: Boolean,
     onHistory: () -> Unit,
     onNewChat: () -> Unit,
@@ -167,17 +188,19 @@ private fun ChatHeader(
         modifier = Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("کارنما", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+            if (inChat) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    BrandMark(Modifier.width(72.dp).height(25.dp))
+                    Spacer(Modifier.width(6.dp))
+                    VersionHint(Modifier.offset(y = 3.dp))
+                }
+            }
         }
-        IconButton(onClick = onNewChat) {
-            Icon(Icons.Outlined.EditNote, contentDescription = "گفتگوی جدید")
+        if (inChat) {
+            IconButton(onClick = onNewChat) {
+                Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
+            }
         }
         IconButton(onClick = onTheme) {
             Icon(
@@ -192,18 +215,52 @@ private fun ChatHeader(
 }
 
 @Composable
-private fun WelcomePanel(modifier: Modifier, onExample: (String) -> Unit) {
+private fun VersionHint(modifier: Modifier = Modifier) {
+    Text(
+        text = "v${BuildConfig.VERSION_NAME}",
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+        textAlign = TextAlign.Center
+    )
+}
+
+@Composable
+private fun PinnedVehicle(spec: VehicleSpec) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DirectionsCar, contentDescription = null, modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(spec.selectedModelName ?: spec.car?.title.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(spec.trim?.takeIf { it.isNotBlank() },
+                    spec.year?.let { "مدل ${faDigits(it.toString())}" }).joinToString(" · ")
+                if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Outlined.PushPin, contentDescription = "مشخصات پین‌شده",
+                modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WelcomePanel(modifier: Modifier, examplesProgress: Float, onExample: (String) -> Unit) {
     Column(
         modifier = modifier.fillMaxWidth().padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier.size(65.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            BrandMark(Modifier.size(65.dp))
-        }
+        BrandMark(Modifier.widthIn(max = 190.dp).fillMaxWidth().height(64.dp))
+        VersionHint()
         Spacer(Modifier.height(18.dp))
         Text(
             "خودروت رو توصیف کن",
@@ -217,26 +274,38 @@ private fun WelcomePanel(modifier: Modifier, onExample: (String) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(26.dp))
-        listOf(
-            "جک J7 مدل ۱۴۰۲، سفید، ۴۵ هزار کار، گلگیر جلو چپ رنگ",
-            "سراتو سایپا مدل ۹۷ اتومات آپشنال، ۸۰ هزار کیلومتر، سفید",
-            "پژو ۲۰۷ مدل ۱۴۰۰، ۷۵ هزار تا، کاپوت تعویض"
-        ).forEach { sample ->
-            Surface(
-                shape = RoundedCornerShape(17.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
-                    .clickable { onExample(sample) }
-            ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.DirectionsCar, null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(sample, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        if (examplesProgress > 0f) Column(
+            modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                val height = (placeable.height * examplesProgress).toInt().coerceIn(0, constraints.maxHeight)
+                layout(placeable.width, height) { placeable.placeRelative(0, 0) }
+            }.graphicsLayer {
+                alpha = examplesProgress
+                scaleY = examplesProgress
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
+        ) {
+            Spacer(Modifier.height(26.dp))
+            listOf(
+                "جک J7 مدل ۱۴۰۲، سفید، ۴۵ هزار کار، گلگیر جلو چپ رنگ",
+                "سراتو سایپا مدل ۹۷ اتومات آپشنال، ۸۰ هزار کیلومتر، سفید",
+                "پژو ۲۰۷ مدل ۱۴۰۰، ۷۵ هزار تا، کاپوت تعویض"
+            ).forEach { sample ->
+                Surface(
+                    shape = RoundedCornerShape(17.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                        .clickable { onExample(sample) }
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.DirectionsCar, null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(sample, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -554,7 +623,7 @@ private fun MessageComposer(
                 keyboardActions = KeyboardActions(onSend = { if (enabled) send() }),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                modifier = Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp),
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty()) Text(
@@ -628,7 +697,7 @@ private fun HistoryPanel(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("تاریخچه گفتگوها", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = onNewChat) {
-                Icon(Icons.Outlined.EditNote, contentDescription = "گفتگوی جدید")
+                Icon(Icons.Outlined.AddComment, contentDescription = "گفتگوی جدید")
             }
         }
         Spacer(Modifier.height(12.dp))

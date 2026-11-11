@@ -281,6 +281,9 @@ class PersianCarParser {
         }
         val nextParts = result.parts.toMutableMap()
         val nextChassisSeverities = result.chassisSeverities.toMutableMap()
+        if (Regex("^(?:بی|بدون)\\s*رنگ[.!؟?]*$").matches(t)) {
+            if (nextParts.entries.removeAll { it.value == PartState.PAINTED }) changed += "وضعیت بدنه"
+        }
         for (clause in t.split(Regex("[،,؛;\\n]")).map { it.trim() }) {
             if (clause.isEmpty()) continue
             if (Regex("دور\\s*رنگ").containsMatchIn(clause)) {

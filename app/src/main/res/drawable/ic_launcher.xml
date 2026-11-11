@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/launcher_background" />
-    <item android:left="12dp" android:top="12dp" android:right="12dp" android:bottom="12dp">
-        <bitmap android:src="@drawable/carprice_logo_white" android:gravity="fill" />
+    <item android:left="18dp" android:top="18dp" android:right="18dp" android:bottom="18dp">
+        <bitmap android:src="@drawable/brand_logo_black" android:gravity="fill" />
     </item>
 </layer-list>

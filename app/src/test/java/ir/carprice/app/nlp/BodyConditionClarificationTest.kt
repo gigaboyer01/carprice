@@ -24,6 +24,23 @@ class BodyConditionClarificationTest {
     )
     private val clear = listOf("بدون رنگ", "بی رنگ", "رنگ نشده", "رنگ نداره", "فابریک")
 
+    @Test fun globalNoPaintClearsOnlyPaintedParts() {
+        val initial = parser.parse("کاپوت رنگ شده، سقف رنگ شده، صندوق تعویض شده، شاسی جلو ضربه خورده")
+        for (answer in listOf("بی رنگ", "بی‌رنگ", "بدون رنگ")) {
+            val revised = parser.parse(answer, initial.spec)
+            assertFalse(answer, revised.spec.parts.values.contains(PartState.PAINTED))
+            assertEquals(answer, PartState.REPLACED, revised.spec.parts["صندوق"])
+            assertEquals(answer, PartState.HIT, revised.spec.parts["شاسی جلو"])
+        }
+    }
+
+    @Test fun onePartNoPaintDoesNotClearOtherPaintedParts() {
+        val initial = parser.parse("کاپوت رنگ شده، سقف رنگ شده")
+        val revised = parser.parse("کاپوت بی رنگ", initial.spec)
+        assertFalse(revised.spec.parts.containsKey("کاپوت"))
+        assertEquals(PartState.PAINTED, revised.spec.parts["سقف"])
+    }
+
     @Test fun oneHundredDistinctStateAndCorrectionCases() {
         var checked = 0
         for (part in parts) {

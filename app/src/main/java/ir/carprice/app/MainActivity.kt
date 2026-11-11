@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

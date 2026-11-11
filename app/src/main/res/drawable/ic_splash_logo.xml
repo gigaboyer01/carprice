@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the wide wordmark inside the system splash screen's circular safe area. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="20%">
+    <bitmap android:src="@drawable/brand_logo_black" android:gravity="fill" />
+</inset>
