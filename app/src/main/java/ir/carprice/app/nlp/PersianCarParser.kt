@@ -22,7 +22,7 @@ class PersianCarParser {
         PartRule("شاسی عقب", Regex("شاسی\\s*عقب")),
         PartRule("سینی جلو", Regex("سینی\\s*جلو")),
         PartRule("سینی عقب", Regex("سینی\\s*عقب")),
-        PartRule("کاپوت", Regex("کاپوت|درب\\s*موتور")),
+        PartRule("کاپوت", Regex("کاپوت|(?:درب|در)\\s*موتور")),
         PartRule("صندوق", Regex("صندوق|درب\\s*صندوق")),
         PartRule("سقف", Regex("سقف")),
         PartRule("گلگیر جلو راست", Regex("گلگیر\\s*(?:سمت\\s*)?راست\\s*جلو|گلگیر\\s*سمت\\s*جلو\\s*راست")),
@@ -69,10 +69,15 @@ class PersianCarParser {
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
         val t = KeyboardCorrection.correct(normalize(message))
+            // Explicit rear/front after driver or passenger overrides the
+            // front-door shorthand ("درب شاگرد عقب" must be rear right).
+            .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)\\s*(جلو|عقب)(?![\\p{L}])")) { hit ->
+                "درب ${hit.groupValues[2]} " + if (hit.groupValues[1] == "راننده") "چپ" else "راست"
+            }
             .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?راننده(?![\\p{L}])"), "درب جلو چپ")
-            .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?شاگرد(?![\\p{L}])"), "درب جلو راست")
+            .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?(?:شاگرد|شاکرد)(?![\\p{L}])"), "درب جلو راست")
             .replace(Regex("(?<![\\p{L}])راننده(?![\\p{L}])"), "چپ")
-            .replace(Regex("(?<![\\p{L}])شاگرد(?![\\p{L}])"), "راست")
+            .replace(Regex("(?<![\\p{L}])(?:شاگرد|شاکرد)(?![\\p{L}])"), "راست")
         if (previous.notes.any { it.startsWith("برای حذف وضعیت قبلی") } &&
             Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$").matches(t)) {
             val matching = previous.parts.keys.filter { name ->
@@ -385,8 +390,24 @@ class PersianCarParser {
                         warnings += "آسیب سازه‌ای ستون یا اتاق نیازمند کارشناسی جداگانه است؛ معادل تأییدشده برای قیمت‌گذاری ندارد."
                 }
             }
-            if (Regex("(?:دو|2|سه|3|چهار|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*رنگ").containsMatchIn(clause) && (ordered.isEmpty() || ordered.any { "نامشخص" in it.name })) {
-                warnings += "تعداد درهای رنگ‌شده مشخص است؛ محل آن‌ها را تعیین کن."
+            // An unresolved plural panel must not silently become one damaged
+            // panel. Preserve the quantity as a warning until all named panels
+            // have been supplied; pricing refuses specs with pending notes.
+            val countMatch = Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
+                .find(clause)
+            if (countMatch != null) {
+                val count = when (countMatch.groupValues[1]) {
+                    "دو", "2" -> 2
+                    "سه", "3" -> 3
+                    else -> 4
+                }
+                val kind = if (countMatch.groupValues[2] == "گلگیر") "گلگیر" else "درب"
+                val located = ordered.map { it.name }
+                    .filter { it.startsWith(kind) && "نامشخص" !in it }
+                    .distinct().size
+                if (located < count) {
+                    warnings += "تعداد $count $kind آسیب‌دیده ذکر شده، اما محل دقیق تمام قطعات مشخص نیست؛ محل هر $kind را تعیین کن."
+                }
             }
         }
         if (result.overall?.contains("بدنه بدون رنگ") == true &&
