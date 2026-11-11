@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
@@ -281,8 +280,6 @@ private fun WelcomePanel(modifier: Modifier, examplesProgress: Float, onExample:
                 layout(placeable.width, height) { placeable.placeRelative(0, 0) }
             }.graphicsLayer {
                 alpha = examplesProgress
-                scaleY = examplesProgress
-                transformOrigin = TransformOrigin(0.5f, 0f)
             }
         ) {
             Spacer(Modifier.height(26.dp))

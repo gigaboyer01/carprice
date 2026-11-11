@@ -29,6 +29,10 @@ class PersianCarParser {
         PartRule("گلگیر جلو چپ", Regex("گلگیر\\s*(?:سمت\\s*)?چپ\\s*جلو|گلگیر\\s*سمت\\s*جلو\\s*چپ")),
         PartRule("درب جلو راست", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست\\s*جلو|(?:درب|در)\\s*سمت\\s*جلو\\s*راست")),
         PartRule("درب جلو چپ", Regex("(?:درب|در)\\s*(?:سمت\\s*)?چپ\\s*جلو|(?:درب|در)\\s*سمت\\s*جلو\\s*چپ")),
+        PartRule("گلگیر عقب راست", Regex("گلگیر\\s*(?:سمت\\s*)?راست\\s*عقب")),
+        PartRule("گلگیر عقب چپ", Regex("گلگیر\\s*(?:سمت\\s*)?چپ\\s*عقب")),
+        PartRule("درب عقب راست", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست\\s*عقب")),
+        PartRule("درب عقب چپ", Regex("(?:درب|در)\\s*(?:سمت\\s*)?چپ\\s*عقب")),
         PartRule("گلگیر جلو (سمت نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?جلو")),
         PartRule("گلگیر عقب (سمت نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?عقب")),
         PartRule("درب جلو (سمت نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?جلو")),
@@ -65,6 +69,10 @@ class PersianCarParser {
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
         val t = KeyboardCorrection.correct(normalize(message))
+            .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?راننده(?![\\p{L}])"), "درب جلو چپ")
+            .replace(Regex("(?<![\\p{L}])(?:درب|در)\\s*(?:سمت\\s*)?شاگرد(?![\\p{L}])"), "درب جلو راست")
+            .replace(Regex("(?<![\\p{L}])راننده(?![\\p{L}])"), "چپ")
+            .replace(Regex("(?<![\\p{L}])شاگرد(?![\\p{L}])"), "راست")
         if (previous.notes.any { it.startsWith("برای حذف وضعیت قبلی") } &&
             Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$").matches(t)) {
             val matching = previous.parts.keys.filter { name ->
