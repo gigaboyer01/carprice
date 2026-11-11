@@ -22,13 +22,16 @@ class BodyDamageEdgeCasesTest {
         )
         for ((text, side, state) in inputs) {
             val parsed = parser.parse(text)
-            val group = parsed.spec.pendingBodyGroups.single()
-            assertEquals(text, 2, group.quantity)
-            assertEquals(text, side, group.side)
-            assertNull("No inferred front/rear for $text", group.area)
-            assertEquals(text, state, group.state)
-            assertEquals(2, BodyDamageResolver.choices(parsed.spec).size)
-            assertTrue(BodyDamageResolver.choices(parsed.spec).all { it.value!!.endsWith(side) })
+            val expected = listOf(
+                "${if (text.contains("گلگیر")) "گلگیر" else "درب"} جلو $side",
+                "${if (text.contains("گلگیر")) "گلگیر" else "درب"} عقب $side"
+            )
+            assertEquals(text, expected.associateWith { state },
+                parsed.spec.parts.filterKeys { it in expected })
+            assertTrue("Two same-side panels are fully specified: $text",
+                parsed.spec.pendingBodyGroups.none { it.remaining > 0 })
+            assertTrue("Do not ask left/right or front/back again: $text",
+                parsed.choices.none { it.kind == "count_part" })
         }
     }
 
@@ -75,15 +78,16 @@ class BodyDamageEdgeCasesTest {
     }
 
     @Test fun countedClaimsRetainSideConstraintThroughJsonAndCorrection() {
-        val first = parser.parse("دو درب سمت راننده رنگ شده").spec
-        val chosen = BodyDamageResolver.select(first, BodyDamageResolver.choices(first).first())!!
-        val restored = SessionJson.parseSpec(SessionJson.spec(chosen))
+        val first = parser.parse("یک درب سمت راننده رنگ شده").spec
+        assertEquals(1, first.pendingBodyGroups.single().remaining)
+        val restored = SessionJson.parseSpec(SessionJson.spec(first))
         assertEquals("چپ", restored.pendingBodyGroups.single().side)
         assertEquals(1, restored.pendingBodyGroups.single().remaining)
-        val revised = parser.parse("نه یک درب سمت راننده رنگ شده", restored).spec
+        val revised = parser.parse("نه یک درب سمت راننده تعویض شده", restored).spec
         assertEquals(1, revised.pendingBodyGroups.single().quantity)
         assertEquals("چپ", revised.pendingBodyGroups.single().side)
-        assertEquals(0, revised.pendingBodyGroups.single().remaining)
+        assertEquals(PartState.REPLACED, revised.pendingBodyGroups.single().state)
+        assertEquals(1, revised.pendingBodyGroups.single().remaining)
     }
 
     @Test fun hoodAndTrunkSynonymsDoNotCreateExtraDoors() {
