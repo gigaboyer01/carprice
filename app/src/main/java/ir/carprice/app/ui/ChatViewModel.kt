@@ -140,7 +140,8 @@ class ChatViewModel(
             if (parsed.spec.mileageIsDefault) parsed.spec.copy(mileage = null, mileageIsDefault = false) else parsed.spec
         } else applyDefaultMileage(parsed.spec)
         val response = when {
-            parsed.choices.any { it.kind == "part" || it.kind == "clearpart" } -> "محل دقیق قطعه را از گزینه‌ها انتخاب کن:"
+            parsed.choices.any { it.kind == "part" || it.kind == "clearpart" || it.kind == "count_part" } ->
+                "محل دقیق قطعه را از گزینه‌ها انتخاب کن:"
             parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
             parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
@@ -215,6 +216,7 @@ class ChatViewModel(
                 val severity = runCatching { ChassisDamageSeverity.valueOf(choice.value ?: "") }.getOrNull() ?: return
                 before.copy(chassisSeverities = before.chassisSeverities + (part to severity))
             }
+            "count_part" -> BodyDamageResolver.select(before, choice) ?: return
             "part" -> {
                 val old = choice.part ?: return
                 val state = before.parts[old] ?: return
@@ -228,13 +230,23 @@ class ChatViewModel(
             else -> return
         }
         val next = applyDefaultMileage(selected)
+        val nextChoices = BodyDamageResolver.choices(next)
         navigationVersion++
         val now = System.currentTimeMillis()
         val updated = current.copy(
             spec = next,
             messages = current.messages + ChatMessage("user", choice.label, now) +
-                ChatMessage("spec", "انتخاب شد: ${choice.label}" +
-                    if (next.ready) "" else "؛ سال ساخت را هم بنویس.", now + 1, spec = next)
+                ChatMessage(
+                    role = if (nextChoices.isEmpty()) "spec" else "choice",
+                    text = "انتخاب شد: ${choice.label}" +
+                        if (nextChoices.isNotEmpty()) "؛ محل قطعه بعدی را مشخص کن."
+                        else if (next.ready) "" else "؛ سال ساخت را هم بنویس.",
+                    at = now + 1,
+                    spec = next,
+                    result = if (nextChoices.isEmpty()) null else PriceResult(
+                        status = "needs_choice", detail = "محل قطعه بعدی را انتخاب کن.", choices = nextChoices
+                    )
+                )
         )
         _state.update { it.copy(session = updated) }
         persist { repository.save(updated) }

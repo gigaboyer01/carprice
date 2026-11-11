@@ -408,7 +408,8 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 Spacer(Modifier.height(8.dp))
                 InfoLine("تیپ", spec.trim)
             }
-            if (spec.parts.isNotEmpty() || spec.overall != null) {
+            if (spec.parts.isNotEmpty() || spec.overall != null ||
+                spec.pendingBodyGroups.isNotEmpty() || spec.bodyConflicts.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                 Spacer(Modifier.height(10.dp))
@@ -417,6 +418,12 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 spec.parts.forEach { (part, condition) ->
                     val severity = spec.chassisSeverities[part]
                     InfoLine(part, if (severity == null) condition.label else "${condition.label} · ${severity.label}")
+                }
+                spec.pendingBodyGroups.forEach { group ->
+                    InfoLine("قطعات نیازمند تعیین محل", BodyDamageResolver.description(group))
+                }
+                if (spec.bodyConflicts.isNotEmpty()) {
+                    InfoLine("وضعیت متناقض", spec.bodyConflicts.joinToString("، "))
                 }
             } else {
                 Spacer(Modifier.height(10.dp))
@@ -444,7 +451,8 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 modifier = Modifier.fillMaxWidth().height(47.dp)
             ) {
                 val incomplete = !spec.ready || spec.mileage == null || spec.color == null ||
-                    (spec.parts.isEmpty() && spec.overall == null)
+                    (spec.parts.isEmpty() && spec.overall == null) ||
+                    spec.pendingBodyGroups.isNotEmpty() || spec.bodyConflicts.isNotEmpty()
                 Text(if (incomplete) "تکمیل مشخصات" else "محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(8.dp))

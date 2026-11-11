@@ -192,6 +192,22 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 "needs_choice", "رنگ خودرو را انتخاب کن:",
                 colorNames.keys.map { PriceChoice(kind = "color", label = it, value = it) }
             )
+            if (spec.bodyConflicts.isNotEmpty()) throw ServiceException(
+                "needs_choice",
+                "برای قطعات زیر چند وضعیت متناقض ثبت شده است؛ در پیام بعدی وضعیت درست هر قطعه را مشخص کن: " +
+                    spec.bodyConflicts.joinToString("، ")
+            )
+            if (spec.pendingBodyGroups.isNotEmpty()) {
+                val group = spec.pendingBodyGroups.first()
+                val options = BodyDamageResolver.choices(spec)
+                if (options.isEmpty()) throw ServiceException(
+                    "unavailable", "تعداد یا محل قطعات با هم ناسازگار است؛ مقدار «${BodyDamageResolver.description(group)}» را اصلاح کن."
+                )
+                throw ServiceException(
+                    "needs_choice", "برای «${BodyDamageResolver.description(group)}» محل قطعه بعدی را مشخص کن:",
+                    options
+                )
+            }
             if (spec.parts.isEmpty() && spec.overall == null) throw ServiceException(
                 "needs_choice", "وضعیت بدنه را مشخص کن؛ اگر رنگ‌شدگی دارد، قطعاتش را در چت بنویس.",
                 listOf(
