@@ -425,10 +425,11 @@ class PersianCarParser {
             // Recognize every explicitly counted panel group in the clause.
             // Quantity is structured state, not merely a note: each selected
             // panel consumes precisely one slot, in a subsequent explicit reply.
-            val countPattern = Regex("(?<![\\p{L}\\d])(دو|سه|چهار|2|3|4)\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
+            val countPattern = Regex("(?<![\\p{L}\\d])(یک|دو|سه|چهار|1|2|3|4)\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
             val counts = countPattern.findAll(clause).toList()
             for ((i, quantityMention) in counts.withIndex()) {
                 val quantity = when (quantityMention.groupValues[1]) {
+                    "یک", "1" -> 1
                     "دو", "2" -> 2
                     "سه", "3" -> 3
                     else -> 4
