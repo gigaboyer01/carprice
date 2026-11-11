@@ -466,7 +466,24 @@ class PersianCarParser {
                     nextParts.remove(matching.name)
                     nextChassisSeverities.remove(matching.name)
                 }
-                pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity, side)
+                // An explicit correction of a counted claim replaces the old
+                // claim, rather than creating a second incompatible group.
+                val correctedGroup = if (messageIsCorrection)
+                    pendingGroups.filter { it.kind == kind && it.area == area && it.side == side }.singleOrNull()
+                else null
+                if (correctedGroup != null && correctedGroup.state != groupState) {
+                    correctedGroup.selected.forEach { part ->
+                        if (nextParts[part] == correctedGroup.state) nextParts[part] = groupState
+                    }
+                    pendingGroups = pendingGroups.map { group ->
+                        if (group.id == correctedGroup.id) group.copy(
+                            state = groupState, quantity = quantity,
+                            selected = group.selected.take(quantity)
+                        ) else group
+                    }
+                } else {
+                    pendingGroups = BodyDamageResolver.groupFor(pendingGroups, kind, area, groupState, quantity, side)
+                }
                 changed += "وضعیت بدنه"
                 val capacity = when {
                     area != null && side != null -> 1
