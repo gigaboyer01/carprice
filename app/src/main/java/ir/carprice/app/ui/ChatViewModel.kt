@@ -140,6 +140,7 @@ class ChatViewModel(
             if (parsed.spec.mileageIsDefault) parsed.spec.copy(mileage = null, mileageIsDefault = false) else parsed.spec
         } else applyDefaultMileage(parsed.spec)
         val response = when {
+            parsed.choices.any { it.kind == "part" || it.kind == "clearpart" } -> "محل دقیق قطعه را از گزینه‌ها انتخاب کن:"
             parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
             parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
@@ -200,6 +201,10 @@ class ChatViewModel(
             )
             "color" -> before.copy(color = choice.value ?: return)
             "overall" -> before.copy(overall = choice.value ?: return)
+            "clearpart" -> before.copy(
+                parts = before.parts - (choice.part ?: return),
+                notes = before.notes.filterNot { it.startsWith("برای حذف وضعیت قبلی") }
+            )
             "part" -> {
                 val old = choice.part ?: return
                 val state = before.parts[old] ?: return

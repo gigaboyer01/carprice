@@ -185,13 +185,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             }
             val ambiguous = spec.parts.keys.firstOrNull { "نامشخص" in it }
             if (ambiguous != null) {
-                val options = when {
-                    ambiguous.startsWith("گلگیر چپ") -> listOf("گلگیر جلو چپ", "گلگیر عقب چپ")
-                    ambiguous.startsWith("گلگیر راست") -> listOf("گلگیر جلو راست", "گلگیر عقب راست")
-                    ambiguous.startsWith("گلگیر") -> listOf("گلگیر جلو چپ", "گلگیر جلو راست", "گلگیر عقب چپ", "گلگیر عقب راست")
-                    ambiguous.startsWith("شاسی") -> listOf("شاسی جلو", "شاسی عقب")
-                    else -> emptyList()
-                }
+                val options = PersianCarParser.partOptions(ambiguous)
                 if (options.isNotEmpty()) throw ServiceException(
                     "needs_choice", "محل دقیق «${ambiguous.substringBefore(" (")}» مشخص نیست. انتخاب کن:",
                     options.map { PriceChoice(kind = "part", label = it, part = ambiguous, value = it) }

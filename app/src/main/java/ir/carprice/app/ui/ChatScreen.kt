@@ -445,7 +445,7 @@ private fun ResultCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(17.dp)) {
-            Text(if (result.status == "needs_choice") "انتخاب مشخصات خودرو" else "نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(if (result.status == "needs_choice") "انتخاب مشخصات" else "نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             if (result.available) {
                 Text(if (result.status == "estimate") "بازه قیمت تخمینی · تومان" else "بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

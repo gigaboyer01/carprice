@@ -65,8 +65,25 @@ class PersianCarParser {
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
         val t = KeyboardCorrection.correct(normalize(message))
+        val pendingLocation = previous.parts.keys.filter { "نامشخص" in it }
+        if (pendingLocation.size == 1 && Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t)) {
+            val old = pendingLocation.single()
+            val options = partOptions(old)
+            val frontOrBack = t.contains("جلو") || t.contains("عقب")
+            val side = t.contains("چپ") || t.contains("راست")
+            val chosen = options.filter {
+                (!frontOrBack || it.contains(if (t.contains("جلو")) "جلو" else "عقب")) &&
+                    (!side || it.contains(if (t.contains("چپ")) "چپ" else "راست"))
+            }.singleOrNull()
+            if (chosen != null) return ParseResult(
+                previous.copy(parts = (previous.parts - old) + (chosen to previous.parts.getValue(old)),
+                    notes = previous.notes.filterNot { it.startsWith("محل دقیق") }),
+                listOf("وضعیت بدنه")
+            )
+        }
         val changed = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        val pendingBodyChoices = mutableListOf<PriceChoice>()
         if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
             warnings += "این وضعیت در محاسبه خودکار معادل تأییدشده ندارد."
         }
@@ -245,7 +262,7 @@ class PersianCarParser {
             }
             val ordered = hits.sortedBy { it.start }
             val explicitWholeBody = Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:بی\\s*رنگ|بدون\\s*رنگ(?:\\s*شدگی)?)(?![\\p{L}])").containsMatchIn(clause)
-            val noPaint = Regex("(?<![\\p{L}])(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?![\\p{L}])")
+            val noPaint = Regex("(?<![\\p{L}])(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?:ه)?(?![\\p{L}])")
                 .findAll(clause).any { hit ->
                     !Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(clause.substring(hit.range.last + 1))
                 }
@@ -260,7 +277,13 @@ class PersianCarParser {
             for ((index, hit) in ordered.withIndex()) {
                 val nextStart = ordered.getOrNull(index + 1)?.start ?: clause.length + 1
                 val local = statuses.firstOrNull { it.start >= hit.end && it.start < nextStart }
-                val status = local ?: statuses.singleOrNull()
+                val shared = statuses.singleOrNull()?.takeIf { candidate ->
+                    ordered.size > 1 && index < ordered.lastIndex && candidate.start >= ordered.last().end &&
+                        Regex("(?<![\\p{L}])و(?![\\p{L}])").containsMatchIn(clause.substring(hit.end, ordered[index + 1].start)) &&
+                        !Regex("سفید|مشکی|سیاه|قرمز|نقره|طوسی|آبی|سبز").containsMatchIn(clause.substring(hit.end, ordered[index + 1].start))
+                }
+                val prefixState = if (index == 0) statuses.lastOrNull { it.end <= hit.start && hit.start - it.end <= 3 } else null
+                val status = local ?: shared ?: prefixState
                 val partState = status?.state
                 if (partState != null) {
                     if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
@@ -274,7 +297,10 @@ class PersianCarParser {
                         else {
                             val choices = partOptions(hit.name).filter { it in nextParts }
                             if (choices.size == 1) nextParts.remove(choices.single())
-                            else if (choices.size > 1) warnings += "برای حذف وضعیت قبلی، محل دقیق «${hit.name}» را مشخص کن."
+                            else if (choices.size > 1) {
+                                warnings += "برای حذف وضعیت قبلی، محل دقیق «${hit.name}» را مشخص کن."
+                                pendingBodyChoices += choices.map { PriceChoice(kind = "clearpart", label = it, part = it) }
+                            }
                             nextParts.remove(hit.name)
                         }
                     } else nextParts[hit.name] = partState
@@ -303,6 +329,7 @@ class PersianCarParser {
         if (unresolved != null) choices += partOptions(unresolved).map {
             PriceChoice(kind = "part", label = it, part = unresolved, value = it)
         }
+        choices += pendingBodyChoices
         return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
 
