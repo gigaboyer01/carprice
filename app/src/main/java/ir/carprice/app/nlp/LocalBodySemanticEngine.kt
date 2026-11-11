@@ -233,7 +233,11 @@ internal object LocalBodySemanticEngine {
                         continue
                     }
                     conflicts.remove(entity.exact)
-                    if (correction) conflicts.remove("قطعه نامشخص")
+                    if (correction) {
+                        conflicts.remove("قطعه نامشخص")
+                        conflicts.removeAll { it.contains("نامشخص") &&
+                            it.substringBefore(' ') == entity.kind }
+                    }
                 }
                 if (condition in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
                     if (entity.exact != null) {
