@@ -145,36 +145,48 @@ class BodyDamageAdversarial100Test {
             val result = if (before != null) parser.parse(scenario.input, before)
                 else parser.parse(scenario.input)
             val expected = parseExpected(scenario.expected)
-            // Only a subset is asserted for combinations; unexpected extra damage is
-            // nevertheless reported as a false positive.
-            for ((part, state) in expected) {
-                if (result.spec.parts[part] != state) {
-                    failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
-                        "expected ${part}=${state}, got ${result.spec.parts}"
-                    break
-                }
-            }
-            val unexpected = result.spec.parts.filterKeys { it !in expected }
-            if (unexpected.isNotEmpty()) {
-                failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
-                    "unexpected extra body states ${unexpected}"
-            }
-            if (scenario.requiresChoice &&
-                result.choices.none { it.kind == "part" }) {
-                failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
-                    "missing location clarification choices"
-            }
             if (scenario.countAware) {
-                // A quantity is an important fact. It must be acknowledged, not
-                // silently converted into a single unspecified panel.
-                val countMentioned = result.warnings.any {
-                    it.contains("تعداد") || it.contains("دو ") ||
-                        it.contains("سه ") || it.contains("چهار ") ||
-                        it.contains("۲") || it.contains("۳") || it.contains("۴")
+                val (original, state) = expected.entries.single()
+                val kind = original.substringBefore(' ')
+                val area = when {
+                    original.contains("جلو") -> "جلو"
+                    original.contains("عقب") -> "عقب"
+                    else -> null
                 }
-                if (!countMentioned) {
+                val count = when {
+                    scenario.input.contains("چهار") || scenario.input.contains("۴") -> 4
+                    scenario.input.contains("سه") || scenario.input.contains("۳") -> 3
+                    else -> 2
+                }
+                val group = result.spec.pendingBodyGroups.singleOrNull { it.remaining > 0 }
+                if (group == null || group.kind != kind || group.area != area ||
+                    group.state != state || group.quantity != count || group.selected.isNotEmpty()) {
                     failures += "#${index + 1} [counts] ${scenario.input}: " +
-                        "quantity not represented or acknowledged; warnings=${result.warnings}"
+                        "expected structured count $count $kind $area $state, got ${result.spec.pendingBodyGroups}"
+                }
+                if (result.spec.parts.keys.any { "نامشخص" in it }) {
+                    failures += "#${index + 1} [counts] ${scenario.input}: " +
+                        "counted claim must not be collapsed into one anonymous panel: ${result.spec.parts}"
+                }
+                if (result.choices.none { it.kind == "count_part" }) {
+                    failures += "#${index + 1} [counts] ${scenario.input}: missing counted-location choices"
+                }
+            } else {
+                for ((part, state) in expected) {
+                    if (result.spec.parts[part] != state) {
+                        failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
+                            "expected ${part}=${state}, got ${result.spec.parts}"
+                        break
+                    }
+                }
+                val unexpected = result.spec.parts.filterKeys { it !in expected }
+                if (unexpected.isNotEmpty()) {
+                    failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
+                        "unexpected extra body states ${unexpected}"
+                }
+                if (scenario.requiresChoice && result.choices.none { it.kind == "part" }) {
+                    failures += "#${index + 1} [${scenario.category}] ${scenario.input}: " +
+                        "missing location clarification choices"
                 }
             }
         }
