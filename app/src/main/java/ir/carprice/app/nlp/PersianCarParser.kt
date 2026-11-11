@@ -35,7 +35,7 @@ class PersianCarParser {
         PartRule("درب عقب (سمت نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?عقب")),
         PartRule("درب چپ (محل نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?چپ")),
         PartRule("درب راست (محل نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست")),
-        PartRule("درب (محل نامشخص)", Regex("(?<![\\p{L}])(?:درب|در)(?![\\p{L}])")),
+        PartRule("درب (محل نامشخص)", Regex("(?<![\\p{L}])(?:درب|در(?=\\s*(?:رنگ|تعویض|صافکاری|سمت|جلو|عقب|چپ|راست)))(?![\\p{L}])")),
         PartRule("سینی (محل نامشخص)", Regex("سینی")),
         PartRule("گلگیر چپ (محل نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?چپ")),
         PartRule("گلگیر راست (محل نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?راست")),
@@ -47,7 +47,7 @@ class PersianCarParser {
     private data class Hit(val name: String, val start: Int, val end: Int)
     private data class StateHit(val state: PartState?, val start: Int, val end: Int)
     private val stateTokens = Regex(
-        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|صافکاری\\s*با\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
+        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|صافکاری\\s*با\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*(?:نداره|ندارد)|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
     )
     private val colorAliases = listOf(
         "سفید صدفی" to listOf("سفید صدفی", "سفید مرواریدی"),
@@ -80,7 +80,8 @@ class PersianCarParser {
             )
         }
         val pendingLocation = previous.parts.keys.filter { "نامشخص" in it }
-        if (pendingLocation.size == 1 && Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t)) {
+        if (pendingLocation.size == 1 && (Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t) ||
+            partOptions(pendingLocation.single()).any { normalize(it) == t })) {
             val old = pendingLocation.single()
             val options = partOptions(old)
             val directlyNamed = options.singleOrNull { normalize(it) == t }
@@ -369,7 +370,7 @@ class PersianCarParser {
             "کشیدگی" in compact -> PartState.HIT
             "جوشکاری" in compact -> PartState.REPAIRED
             "تعویضنشده" in compact || "تعویضنیست" in compact || "عوضنشده" in compact -> PartState.NOT_REPLACED
-            "رنگنیست" in compact || "رنگنخورده" in compact || "رنگنداره" in compact ||
+            "رنگنیست" in compact || "رنگنخورده" in compact || "رنگنداره" in compact || "رنگندارد" in compact ||
                 "رنگنشده" in compact || "بیرنگ" in compact || "بدونرنگ" in compact || "فابریک" in compact -> PartState.ORIGINAL
             "تعویض" in compact || "عوض" in compact -> PartState.REPLACED
             "ضربه" in compact -> PartState.HIT
