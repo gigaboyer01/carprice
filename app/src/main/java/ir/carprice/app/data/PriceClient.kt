@@ -3,7 +3,7 @@ package ir.carprice.app.data
 import ir.carprice.app.domain.ChassisPricing
 import ir.carprice.app.domain.ChassisDamageSeverity
 import ir.carprice.app.domain.formatMoney
-import ir.carprice.app.domain.CarCatalog
+import ir.carprice.app.domain.CatalogCar
 import ir.carprice.app.domain.PriceChoice
 import ir.carprice.app.domain.PartState
 import ir.carprice.app.domain.PriceResult
@@ -57,6 +57,9 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
         Regex("(?<![\\p{L}\\d])${Regex.escape(part)}(?![\\p{L}\\d])").containsMatchIn(name)
     }
 
+    private fun trimTokens(trim: String): List<String> =
+        trim.split(" ").filter { it.isNotEmpty() && (it.length > 1 || it.all(Char::isDigit)) }
+
     private fun fetch(path: String, limit: Int = 2_000_000): String {
         testFetch?.let { return it(path) }
         val connection = URL(base + path).openConnection() as HttpURLConnection
@@ -80,28 +83,46 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
     private fun items(array: JSONArray?): List<JSONObject> =
         if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 
+    private fun modelSearchTerms(car: CatalogCar): List<String> {
+        val aliases = car.aliases + car.providerAliases
+        val modelCode = aliases.asSequence().mapNotNull {
+            Regex("(?i)(?<![a-z0-9])([a-z]{1,5}[- ]?\\d{1,3})(?!\\d)").find(it)?.value
+        }.firstOrNull()?.replace(Regex("[- ]"), "")
+        return (listOf(car.title) + listOfNotNull(modelCode) + aliases.sortedBy { it.length })
+            .filter { it.length >= 2 }.distinct().take(4)
+    }
+
+    private fun exactModels(car: CatalogCar, models: List<JSONObject>): List<JSONObject> {
+        val names = (car.aliases + car.providerAliases + car.title).map(::norm).filter { it.isNotBlank() }.toSet()
+        return preferCatalogBrand(car, models.filter { norm(it.optString("modelName")) in names })
+    }
+
+    private fun preferCatalogBrand(car: CatalogCar, models: List<JSONObject>): List<JSONObject> {
+        val unique = models.distinctBy { it.optInt("modelId") }
+        val brand = norm(car.brand)
+        if (brand.isEmpty()) return unique
+        val branded = unique.filter { norm(it.optString("brandName")) == brand }
+        val sharedNames = setOf("saipa_cerato", "kia_cerato", "saipa_rio", "kia_rio", "jac_s5", "haima_s5", "bmw_x3", "bmw_x5", "kmc_x5")
+        if (car.key in sharedNames && branded.isEmpty()) return emptyList()
+        if (unique.size < 2) return unique
+        return if (branded.size == 1) branded else unique
+    }
+
     /** Checks provider availability, not the actual production history of the vehicle. */
     suspend fun checkModelYear(spec: VehicleSpec): PriceResult? = withContext(Dispatchers.IO) {
         val car = spec.car ?: return@withContext null
         val year = spec.year ?: return@withContext null
         try {
             val id = spec.modelId ?: run {
-                val modelCode = car.aliases.asSequence().mapNotNull {
-                    Regex("(?i)(?<![a-z0-9])([a-z]{1,5}[- ]?\\d{1,3})(?!\\d)").find(it)?.value
-                }.firstOrNull()?.replace(Regex("[- ]"), "")
-                val terms = (listOf(car.title) + listOfNotNull(modelCode) + car.aliases.sortedBy { it.length })
-                    .filter { it.length >= 2 }.distinct().take(4)
-                val names = (car.aliases + car.title).map(::norm).toSet()
                 val found = mutableListOf<JSONObject>()
-                for (term in terms) {
+                for (term in modelSearchTerms(car)) {
                     val response = JSONObject(fetch("/api/v1/car/brand-model-search?search=" + encode(term)))
                     if (response.optInt("status", -1) != 0) return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ بعداً دوباره تلاش کن.")
                     val models = response.optJSONObject("result")?.optJSONArray("models")
                         ?: return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ پاسخ سرویس ناقص بود.")
                     found += items(models)
                 }
-                val exact = found.filter { norm(it.optString("modelName")) in names }
-                    .distinctBy { it.optInt("modelId") }
+                val exact = exactModels(car, found)
                 val chosen = exact.singleOrNull()?.optInt("modelId")?.takeIf { it > 0 }
                 if (chosen == null) {
                     val candidates = (exact.ifEmpty { found }).filter { it.optInt("modelId") > 0 }
@@ -134,7 +155,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             if (spec.typeId != null && availableTypes.none { it.optInt("carTypeId") == spec.typeId })
                 return@withContext PriceResult(status = "model_year_missing", detail = "تیپ انتخاب‌شده برای این مدل و سال در سرویس موجود نیست.")
             val trim = normalizeTrim(spec.trim.orEmpty(), spec.carKey)
-            val parts = trim.split(" ").filter { it.length > 1 || it.all(Char::isDigit) }
+            val parts = trimTokens(trim)
             // TU5 is a known alternate name for the Pars LX, not a provider trim token.
             val required = if (spec.carKey == "peugeot_pars" && "tu5" in parts) parts.filterNot { it == "tu5" || it == "دنده" || it == "ای" } + "lx" else parts
             val relevantTypes = if (spec.typeId != null) availableTypes.filter { it.optInt("carTypeId") == spec.typeId } else availableTypes
@@ -256,7 +277,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             val modelMention = messages.asReversed().firstOrNull { norm(it).contains(normalizedQuery) }.orEmpty()
             val contextBeforeModel = norm(modelMention).substringBefore(normalizedQuery, "").trim()
                 .takeIf { it.length in 2..40 }
-            val searchTerms = (listOf(query) + listOfNotNull(spec.selectedModelName) +
+            val searchTerms = (modelSearchTerms(car) + listOfNotNull(spec.selectedModelName) + listOf(query) +
                 normalizedQuery.split(" ").filter { it.length >= 2 }.reversed() + listOfNotNull(contextBeforeModel))
                 .distinct().take(6)
             var models = emptyList<JSONObject>()
@@ -267,7 +288,6 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 )
                 models = (models + items(search.optJSONObject("result")?.optJSONArray("models")))
                     .distinctBy { it.optInt("modelId") }
-                if (models.size >= 25) break
             }
             fun modelChoices(list: List<JSONObject>): List<PriceChoice> =
                 list.take(12).map { item ->
@@ -280,7 +300,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                         modelSlug = item.optString("modelEnglishName")
                     )
                 }
-            val exact = models.filter { item ->
+            val exact = preferCatalogBrand(car, exactModels(car, models) + models.filter { item ->
                 val modelName = norm(item.optString("modelName"))
                 val brandName = norm(item.optString("brandName"))
                 modelName.isNotBlank() && (
@@ -288,7 +308,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                     normalizedQuery.endsWith(" $modelName") ||
                     (brandName.isNotBlank() && "$brandName $modelName" == normalizedQuery)
                 )
-            }
+            })
             var candidates = if (spec.modelId != null) models.filter { it.optInt("modelId") == spec.modelId }
                 else exact.ifEmpty { models }
             if (spec.modelId == null && candidates.size > 1) {
@@ -344,12 +364,12 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             val exactType = eligible.filter { trim.isNotEmpty() && typeName(it) == trim }
             val literal = eligible.filter {
                 val n = typeName(it)
-                val trimTokens = trim.split(" ").filter { token -> token.length > 1 || token.all(Char::isDigit) }
+                val trimTokens = trimTokens(trim)
                 n.isNotEmpty() && Regex("(?<![\\p{L}\\d])${Regex.escape(n)}(?![\\p{L}\\d])").containsMatchIn(lastMessage) &&
                     (trim.isEmpty() || hasAllTrimFeatures(n, trimTokens))
             }
             val features = eligible.filter { type ->
-                trim.isNotEmpty() && hasAllTrimFeatures(typeName(type), trim.split(" ").filter { it.length > 1 || it.all(Char::isDigit) })
+                trim.isNotEmpty() && hasAllTrimFeatures(typeName(type), trimTokens(trim))
             }
             val matched = when {
                 exactType.isNotEmpty() -> exactType
@@ -358,7 +378,7 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             }
             val type = if (spec.typeId != null) {
                 eligible.singleOrNull { it.optInt("carTypeId") == spec.typeId &&
-                    (trim.isEmpty() || hasAllTrimFeatures(typeName(it), trim.split(" ").filter { token -> token.length > 1 || token.all(Char::isDigit) })) }
+                    (trim.isEmpty() || hasAllTrimFeatures(typeName(it), trimTokens(trim))) }
                     ?: throw ServiceException("unavailable", "تیپ انتخاب‌شده دیگر برای این خودرو و سال وجود ندارد؛ دوباره انتخاب کن.")
             } else when {
                 types.size == 1 && trim.isEmpty() -> types.single()

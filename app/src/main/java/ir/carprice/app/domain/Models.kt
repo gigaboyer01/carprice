@@ -4,7 +4,8 @@ data class CatalogCar(
     val key: String,
     val title: String,
     val brand: String,
-    val aliases: List<String>
+    val aliases: List<String>,
+    val providerAliases: List<String> = emptyList()
 )
 
 object CarCatalog {
@@ -14,7 +15,7 @@ object CarCatalog {
         CatalogCar("kmc_t9", "کی‌ام‌سی T9", "کرمان موتور", listOf("kmc t9", "کی ام سی تی 9", "تی 9", "t9")),
         CatalogCar("kmc_t8", "کی‌ام‌سی T8", "کرمان موتور", listOf("kmc t8", "کی ام سی تی 8", "تی 8", "t8")),
         CatalogCar("jac_s5", "جک S5", "جک", listOf("جک اس 5", "جک s5", "jac s5", "s5")),
-        CatalogCar("jac_s3", "جک S3", "جک", listOf("جک اس 3", "جک s3", "jac s3")),
+        CatalogCar("jac_s3", "جک S3", "جک", listOf("جک اس 3", "جک s3", "jac s3"), providerAliases = listOf("S3")),
         CatalogCar("peugeot_207", "پژو ۲۰۷", "ایران خودرو", listOf("پژو 207", "207", "۲۰۷", "peugeot 207", "207i")),
         CatalogCar("peugeot_207_sd", "پژو ۲۰۷ صندوقدار", "ایران خودرو", listOf("پژو 207 صندوقدار", "207 صندوقدار", "207 صندوق دار", "207 sd", "peugeot 207 sd")),
         CatalogCar("peugeot_207_mc", "پژو ۲۰۷ MC", "ایران خودرو", listOf("پژو 207 mc", "207 mc", "peugeot 207 mc", "207 ام سی", "پژو 207 ام سی")),
@@ -36,13 +37,13 @@ object CarCatalog {
         CatalogCar("kia_cerato", "کیا سراتو", "کیا", listOf("کیا سراتو", "سراتو کیا", "سراتو", "kia cerato", "cerato")),
         CatalogCar("kia_rio", "کیا ریو", "کیا", listOf("کیا ریو", "ریو", "kia rio", "rio")),
         CatalogCar("kia_rio_sedan", "کیا ریو صندوقدار", "کیا", listOf("ریو صندوقدار", "ریو صندوق دار", "kia rio sedan", "rio sedan", "ریو sedan")),
-        CatalogCar("saipa_rio", "ریو سایپا", "سایپا", listOf("ریو سایپا", "ریو مونتاژ", "ریو", "saipa rio", "rio")),
+        CatalogCar("saipa_rio", "ریو سایپا", "سایپا", listOf("ریو سایپا", "ریو مونتاژ", "ریو", "saipa rio", "rio"), providerAliases = listOf("کیا ریو مونتاژ")),
         CatalogCar("toyota_camry", "تویوتا کمری", "تویوتا", listOf("تویوتا کمری", "کمری", "camry")),
         CatalogCar("toyota_corolla", "تویوتا کرولا", "تویوتا", listOf("تویوتا کرولا", "کرولا", "corolla")),
         CatalogCar("toyota_corolla_cross", "تویوتا کرولا کراس", "تویوتا", listOf("کرولا کراس", "corolla cross", "تویوتا کرولا کراس", "toyota corolla cross")),
         CatalogCar("toyota_rav4", "تویوتا راو۴", "تویوتا", listOf("تویوتا راو 4", "راو4", "راو 4", "rav4", "toyota rav4")),
         CatalogCar("toyota_prado", "تویوتا پرادو", "تویوتا", listOf("تویوتا پرادو", "پرادو", "prado")),
-        CatalogCar("toyota_landcruiser", "تویوتا لندکروزر", "تویوتا", listOf("تویوتا لندکروزر", "لندکروزر", "لند کروزر", "land cruiser", "landcruiser", "toyota land cruiser")),
+        CatalogCar("toyota_landcruiser", "تویوتا لندکروزر", "تویوتا", listOf("تویوتا لندکروزر", "لندکروزر", "لند کروزر", "لندکروز", "لند کروز", "land cruiser", "landcruiser", "toyota land cruiser")),
         CatalogCar("hyundai_elantra", "هیوندای النترا", "هیوندای", listOf("هیوندای النترا", "النترا", "الانترا", "elantra")),
         CatalogCar("hyundai_sonata", "هیوندای سوناتا", "هیوندای", listOf("هیوندای سوناتا", "سوناتا", "sonata")),
         CatalogCar("hyundai_tucson", "هیوندای توسان", "هیوندای", listOf("هیوندای توسان", "توسان", "tucson")),
@@ -52,7 +53,7 @@ object CarCatalog {
         CatalogCar("kia_sorento", "کیا سورنتو", "کیا", listOf("کیا سورنتو", "سورنتو", "sorento")),
         CatalogCar("kia_picanto", "کیا پیکانتو", "کیا", listOf("کیا پیکانتو", "پیکانتو", "picanto")),
         CatalogCar("kia_mohave", "کیا موهاوی", "کیا", listOf("کیا موهاوی", "موهاوی", "mohave")),
-        CatalogCar("renault_talisman", "رنو تالیسمان", "رنو", listOf("رنو تالیسمان", "تالیسمان", "talisman")),
+        CatalogCar("renault_talisman", "رنو تالیسمان", "رنو", listOf("رنو تالیسمان", "تالیسمان", "تلیسمان", "talisman")),
         CatalogCar("renault_megane", "رنو مگان", "رنو", listOf("رنو مگان", "مگان", "megane")),
         CatalogCar("renault_sandero", "رنو ساندرو", "رنو", listOf("رنو ساندرو", "ساندرو", "sandero")),
         CatalogCar("renault_duster", "رنو داستر", "رنو", listOf("رنو داستر", "داستر", "duster")),
