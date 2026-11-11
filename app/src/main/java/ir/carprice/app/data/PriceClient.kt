@@ -1,5 +1,8 @@
 package ir.carprice.app.data
 
+import ir.carprice.app.domain.ChassisPricing
+import ir.carprice.app.domain.ChassisDamageSeverity
+import ir.carprice.app.domain.formatMoney
 import ir.carprice.app.domain.CarCatalog
 import ir.carprice.app.domain.PriceChoice
 import ir.carprice.app.domain.PartState

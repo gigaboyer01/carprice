@@ -348,7 +348,10 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 Spacer(Modifier.height(10.dp))
                 Text("وضعیت بدنه", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 spec.overall?.let { InfoLine("کلی", it) }
-                spec.parts.forEach { (part, condition) -> InfoLine(part, condition.label) }
+                spec.parts.forEach { (part, condition) ->
+                    val severity = spec.chassisSeverities[part]
+                    InfoLine(part, if (severity == null) condition.label else "${condition.label} · ${severity.label}")
+                }
             } else {
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -464,7 +467,10 @@ private fun ResultCard(
                     InfoLine(if (it.mileageIsDefault) "کارکرد پیش‌فرض" else "کارکرد", it.mileage?.let { km -> formatMoney(km) + " کیلومتر" } ?: "نامشخص")
                     InfoLine("رنگ", it.color ?: "نامشخص")
                     it.overall?.let { condition -> InfoLine("بدنه", condition) }
-                    it.parts.forEach { (part, condition) -> InfoLine(part, condition.label) }
+                    it.parts.forEach { (part, condition) ->
+                        val severity = it.chassisSeverities[part]
+                        InfoLine(part, if (severity == null) condition.label else "${condition.label} · ${severity.label}")
+                    }
                 }
             } else if (result.status != "needs_choice") {
                 Text("قیمت در دسترس نیست", style = MaterialTheme.typography.titleMedium)
