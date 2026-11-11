@@ -80,9 +80,6 @@ class PersianCarParser {
             )
         }
         val severityFollowup = ChassisPricing.detect(t)
-        val unclassifiedChassis = previous.parts.filter { (key, state) ->
-            key.startsWith("شاسی") && state == PartState.HIT && key !in previous.chassisSeverities
-        }.keys
         val chassisTargets = previous.parts.filter { (key, state) ->
             key.startsWith("شاسی") && state == PartState.HIT
         }.keys
