@@ -293,22 +293,28 @@ class PersianCarParser {
                     }
                     if (hit.name.startsWith("شاسی") && "نامشخص" !in hit.name) nextParts.remove("شاسی (محل نامشخص)")
                     if (partState in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
-                        if ("نامشخص" !in hit.name) nextParts.remove(hit.name)
-                        else {
-                            val choices = partOptions(hit.name).filter { it in nextParts }
-                            if (choices.size == 1) nextParts.remove(choices.single())
-                            else if (choices.size > 1) {
+                        val removable: (PartState) -> Boolean = when (partState) {
+                            PartState.HEALTHY -> { previousState -> previousState == PartState.HIT }
+                            PartState.NOT_REPLACED -> { previousState -> previousState == PartState.REPLACED }
+                            else -> { _ -> true }
+                        }
+                        if ("نامشخص" !in hit.name) {
+                            if (nextParts[hit.name]?.let(removable) == true) nextParts.remove(hit.name)
+                        } else {
+                            val options = partOptions(hit.name).filter { nextParts[it]?.let(removable) == true }
+                            if (options.size == 1) nextParts.remove(options.single())
+                            else if (options.size > 1) {
                                 warnings += "برای حذف وضعیت قبلی، محل دقیق «${hit.name}» را مشخص کن."
-                                pendingBodyChoices += choices.map { PriceChoice(kind = "clearpart", label = it, part = it) }
+                                pendingBodyChoices += options.map { PriceChoice(kind = "clearpart", label = it, part = it) }
                             }
-                            nextParts.remove(hit.name)
+                            if (nextParts[hit.name]?.let(removable) == true) nextParts.remove(hit.name)
                         }
                     } else nextParts[hit.name] = partState
                     changed += "وضعیت بدنه"
                     if ("نامشخص" in hit.name && hit.name in nextParts) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
                 }
             }
-            if (Regex("(?:دو|2|سه|3|چهار|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*رنگ").containsMatchIn(clause) && ordered.isEmpty()) {
+            if (Regex("(?:دو|2|سه|3|چهار|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*رنگ").containsMatchIn(clause) && (ordered.isEmpty() || ordered.any { "نامشخص" in it.name })) {
                 warnings += "تعداد درهای رنگ‌شده مشخص است؛ محل آن‌ها را تعیین کن."
             }
         }
