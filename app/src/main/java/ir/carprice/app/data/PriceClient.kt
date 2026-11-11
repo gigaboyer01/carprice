@@ -179,9 +179,16 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 throw ServiceException("unavailable",
                     "صافکاری بدون رنگ (PDR) جدا ثبت شده، اما در API فعلی همراه مکانیک پارامتر تأییدشده‌ای برای آن نداریم؛ قیمت نهایی نمایش داده نمی‌شود.")
             }
+            val chassisHitParts = spec.parts.filter { (name, state) ->
+                name.startsWith("شاسی") && state == PartState.HIT
+            }.keys
+            if (chassisHitParts.size > 1) throw ServiceException(
+                "unavailable",
+                "آسیب هم‌زمان چند قسمت شاسی با جمع درصدهای مستقل قابل قیمت‌گذاری نیست و باید کارشناسی شود."
+            )
             val unsupported = spec.parts.filter { (name, state) ->
                 (state == PartState.PAINTED || state == PartState.REPLACED) && !partNames.containsKey(name) ||
-                    state == PartState.HIT || state == PartState.REPAIRED
+                    (state == PartState.HIT && !name.startsWith("شاسی")) || state == PartState.REPAIRED
             }
             val ambiguous = spec.parts.keys.firstOrNull { "نامشخص" in it }
             if (ambiguous != null) {
@@ -189,6 +196,33 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 if (options.isNotEmpty()) throw ServiceException(
                     "needs_choice", "محل دقیق «${ambiguous.substringBefore(" (")}» مشخص نیست. انتخاب کن:",
                     options.map { PriceChoice(kind = "part", label = it, part = ambiguous, value = it) }
+                )
+            }
+            val chassisPart = chassisHitParts.singleOrNull()
+            val chassisSeverity = chassisPart?.let { spec.chassisSeverities[it] }
+            if (chassisPart != null && chassisSeverity == null) {
+                throw ServiceException(
+                    "needs_choice",
+                    "شدت آسیب «${chassisPart}» را مشخص کن. درصد افت بدون تعیین شدت انتخاب نمی‌شود.",
+                    ChassisDamageSeverity.entries.map { severity ->
+                        PriceChoice(kind = "chassis_severity", label = severity.label, part = chassisPart, value = severity.name)
+                    }
+                )
+            }
+            if (chassisSeverity == ChassisDamageSeverity.SEVERE) throw ServiceException(
+                "unavailable",
+                "برای آسیب شدید، کشیدگی، جوشکاری یا برش شاسی، ضریب ۲–۴ یا ۶–۱۰ درصد قابل اتکا نیست؛ کارشناسی ضروری است."
+            )
+            if (chassisPart != null && spec.overall == null &&
+                spec.parts.values.none { it == PartState.PAINTED || it == PartState.REPLACED }) {
+                throw ServiceException(
+                    "needs_choice",
+                    "برای محاسبه افت شاسی نسبت به نمونه بدون رنگ، وضعیت رنگ سایر قطعات بدنه را تأیید کن.",
+                    listOf(
+                        PriceChoice(kind = "overall", label = "سایر قطعات بدنه بدون رنگ هستند",
+                            value = "بدنه بدون رنگ (طبق گفته کاربر)"),
+                        PriceChoice(kind = "overall", label = "وضعیت رنگ سایر قطعات را نمی‌دانم", value = "نامشخص")
+                    )
                 )
             }
             if (unsupported.isNotEmpty() || (spec.overall?.contains("دوررنگ") == true || spec.overall?.contains("تمام‌رنگ") == true)) {
@@ -359,15 +393,21 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             val high = price.optLong("priceUp")
             if (low <= 0 || high < low || price.optInt("year") != year || price.optInt("carModelId") != id)
                 throw ServiceException("bad_response", "قیمت یا مشخصات دریافتی از سرویس معتبر نیست.")
+            val adjustedChassisRange = chassisSeverity?.let { ChassisPricing.adjust(low, high, it) }
             val notes = mutableListOf("خودرو: ${model.optString("brandName").trim()} ${model.optString("modelName").trim()}، تیپ: ${type.optString("carTypeName")}، سال: $year.")
 
+            if (adjustedChassisRange != null) {
+                notes += "قیمت مرجع همراه مکانیک: ${formatMoney(low)} تا ${formatMoney(high)} تومان؛ افت تخمینی مستقل شاسی ${chassisSeverity!!.minPercent} تا ${chassisSeverity.maxPercent}٪ روی بازه اعمال شد (درصد بیشتر از حداقل قیمت و درصد کمتر از حداکثر قیمت کسر شد)."
+                notes += "ضرایب شاسی فرض‌های محاسباتی اتوما هستند، نه پارامترهای تأییدشده همراه مکانیک؛ خسارت سازه‌ای نیازمند کارشناسی است."
+            }
             if (spec.mileageIsDefault) notes += "کارکرد پیش‌فرض ${spec.mileage} کیلومتر بر اساس سالانه ۳۰ هزار کیلومتر در نظر گرفته شد."
             if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
 
             if (spec.overall == "نامشخص") notes += "وضعیت بدنه نامشخص است؛ قیمت صرفاً اولیه و مبتنی بر پیش‌فرض سرویس است."
             else if (spec.parts.isNotEmpty() && spec.overall == null) notes +=
                 "فقط وضعیت قطعات ذکرشده ارسال شد؛ برای سایر قطعات از پیش‌فرض سرویس استفاده شده است."
-            PriceResult(low = low, high = high, source = "hamrah-calculator",
+            PriceResult(low = adjustedChassisRange?.first ?: low, high = adjustedChassisRange?.second ?: high,
+                source = if (adjustedChassisRange == null) "hamrah-calculator" else "hamrah-calculator+local-chassis",
                 status = if (spec.overall == "نامشخص") "base_only" else "estimate",
                 detail = notes.joinToString(" "),
                 resolvedModel = "${model.optString("brandName").trim()} ${model.optString("modelName").trim()}".trim(),
