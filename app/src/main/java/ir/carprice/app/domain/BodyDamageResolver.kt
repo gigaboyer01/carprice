@@ -3,7 +3,8 @@ package ir.carprice.app.domain
 /**
  * A counted damage claim with still-unidentified panels. Selected locations
  * are recorded in parts only after user confirmation; remaining locations
- * must never be invented. IDs remain stable across JSON persistence.
+ * must never be invented. Completed groups remain as provenance so later
+ * corrections can reopen invalidated slots. IDs remain stable in JSON.
  */
 data class PendingBodyGroup(
     val id: Int,
@@ -43,7 +44,7 @@ object BodyDamageResolver {
 
     /**
      * Select one concrete panel; the same panel cannot satisfy multiple slots.
-     * A completed group disappears, but its confirmed panels remain in parts.
+     * A completed group is retained with remaining=0 for correction history.
      */
     fun select(spec: VehicleSpec, choice: PriceChoice): VehicleSpec? {
         if (choice.kind != "count_part") return null
