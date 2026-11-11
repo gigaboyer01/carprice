@@ -25,10 +25,24 @@ class PersianCarParser {
         PartRule("کاپوت", Regex("کاپوت|درب\\s*موتور")),
         PartRule("صندوق", Regex("صندوق|درب\\s*صندوق")),
         PartRule("سقف", Regex("سقف")),
+        PartRule("گلگیر جلو راست", Regex("گلگیر\s*(?:سمت\s*)?راست\s*جلو|گلگیر\s*سمت\s*جلو\s*راست")),
+        PartRule("گلگیر جلو چپ", Regex("گلگیر\s*(?:سمت\s*)?چپ\s*جلو|گلگیر\s*سمت\s*جلو\s*چپ")),
+        PartRule("درب جلو راست", Regex("(?:درب|در)\s*(?:سمت\s*)?راست\s*جلو|(?:درب|در)\s*سمت\s*جلو\s*راست")),
+        PartRule("درب جلو چپ", Regex("(?:درب|در)\s*(?:سمت\s*)?چپ\s*جلو|(?:درب|در)\s*سمت\s*جلو\s*چپ")),
+        PartRule("گلگیر جلو (سمت نامشخص)", Regex("گلگیر\s*(?:سمت\s*)?جلو")),
+        PartRule("گلگیر عقب (سمت نامشخص)", Regex("گلگیر\s*(?:سمت\s*)?عقب")),
+        PartRule("درب جلو (سمت نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?جلو")),
+        PartRule("درب عقب (سمت نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?عقب")),
+        PartRule("درب چپ (محل نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?چپ")),
+        PartRule("درب راست (محل نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?راست")),
+        PartRule("درب (محل نامشخص)", Regex("(?<![\p{L}])(?:درب|در)(?![\p{L}])")),
+        PartRule("سینی (محل نامشخص)", Regex("سینی")),
         PartRule("گلگیر چپ (محل نامشخص)", Regex("گلگیر\\s*چپ")),
         PartRule("گلگیر راست (محل نامشخص)", Regex("گلگیر\\s*راست")),
         PartRule("شاسی (محل نامشخص)", Regex("شاسی")),
-        PartRule("گلگیر (محل نامشخص)", Regex("گلگیر"))
+        PartRule("گلگیر (محل نامشخص)", Regex("گلگیر")),
+        PartRule("ستون (محل نامشخص)", Regex("ستون")),
+        PartRule("اتاق", Regex("اتاق"))
     )
     private data class Hit(val name: String, val start: Int, val end: Int)
     private data class StateHit(val state: PartState?, val start: Int, val end: Int)
@@ -230,7 +244,7 @@ class PersianCarParser {
                 hits += h
             }
             val ordered = hits.sortedBy { it.start }
-            val explicitWholeBody = Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:سالم|بی\\s*رنگ|بدون\\s*رنگ(?:\\s*شدگی)?)(?![\\p{L}])").containsMatchIn(clause)
+            val explicitWholeBody = Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:بی\\s*رنگ|بدون\\s*رنگ(?:\\s*شدگی)?)(?![\\p{L}])").containsMatchIn(clause)
             val noPaint = Regex("(?<![\\p{L}])(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?![\\p{L}])")
                 .findAll(clause).any { hit ->
                     !Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(clause.substring(hit.range.last + 1))
@@ -255,14 +269,28 @@ class PersianCarParser {
                         if (hit.name.endsWith("راست")) nextParts.remove("گلگیر راست (محل نامشخص)")
                     }
                     if (hit.name.startsWith("شاسی") && "نامشخص" !in hit.name) nextParts.remove("شاسی (محل نامشخص)")
-                    nextParts[hit.name] = partState
+                    if (partState in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
+                        if ("نامشخص" !in hit.name) nextParts.remove(hit.name)
+                        else {
+                            val choices = partOptions(hit.name).filter { it in nextParts }
+                            if (choices.size == 1) nextParts.remove(choices.single())
+                            else if (choices.size > 1) warnings += "برای حذف وضعیت قبلی، محل دقیق «${hit.name}» را مشخص کن."
+                            nextParts.remove(hit.name)
+                        }
+                    } else nextParts[hit.name] = partState
                     changed += "وضعیت بدنه"
-                    if ("نامشخص" in hit.name) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
+                    if ("نامشخص" in hit.name && hit.name in nextParts) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
                 }
             }
             if (Regex("(?:دو|2|سه|3|چهار|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*رنگ").containsMatchIn(clause) && ordered.isEmpty()) {
                 warnings += "تعداد درهای رنگ‌شده مشخص است؛ محل آن‌ها را تعیین کن."
             }
+        }
+        if (result.overall?.contains("بدنه بدون رنگ") == true &&
+            nextParts.values.any { it == PartState.PAINTED || it == PartState.REPLACED ||
+                it == PartState.REPAIRED || it == PartState.PAINTLESS_REPAIRED }) {
+            result = result.copy(overall = null)
+            changed += "وضعیت کلی"
         }
         if (nextParts != previous.parts) result = result.copy(parts = nextParts)
         val remainingNotes = result.notes.filterNot { note ->
@@ -271,6 +299,9 @@ class PersianCarParser {
         result = result.copy(notes = (remainingNotes + warnings).distinct().takeLast(10))
         val choices = vehicleMatch.alternatives.map { car ->
             PriceChoice(kind = "catalog", label = car.title, value = car.key)
+        }.toMutableList()        val unresolved = result.parts.keys.firstOrNull { "نامشخص" in it }
+        if (unresolved != null) choices += partOptions(unresolved).map {
+            PriceChoice(kind = "part", label = it, part = unresolved, value = it)
         }
         return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
@@ -298,6 +329,18 @@ class PersianCarParser {
     }
 
     companion object {
+        fun partOptions(name: String): List<String> {
+            val base = name.substringBefore(' ')
+            return when {
+                base == "شاسی" || base == "سینی" -> listOf("$base جلو", "$base عقب")
+                base == "ستون" -> listOf("ستون جلو چپ", "ستون جلو راست", "ستون وسط چپ", "ستون وسط راست", "ستون عقب چپ", "ستون عقب راست")
+                name.contains("جلو") -> listOf("$base جلو چپ", "$base جلو راست")
+                name.contains("عقب") -> listOf("$base عقب چپ", "$base عقب راست")
+                name.contains("چپ") -> listOf("$base جلو چپ", "$base عقب چپ")
+                name.contains("راست") -> listOf("$base جلو راست", "$base عقب راست")
+                else -> listOf("$base جلو چپ", "$base جلو راست", "$base عقب چپ", "$base عقب راست")
+            }
+        }
         fun normalize(value: String): String = value.lowercase(Locale.ROOT)
             .replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک')
             .map { c -> when (c) {
