@@ -216,6 +216,13 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 "unavailable",
                 "برای آسیب شدید، کشیدگی، جوشکاری یا برش شاسی، ضریب ۲–۴ یا ۶–۱۰ درصد قابل اتکا نیست؛ کارشناسی ضروری است."
             )
+            if (chassisPart != null && spec.overall == "نامشخص" &&
+                spec.parts.values.none { it == PartState.PAINTED || it == PartState.REPLACED }) {
+                throw ServiceException(
+                    "unavailable",
+                    "وضعیت رنگ سایر قطعات مشخص نیست؛ نمی‌توان افت شاسی را نسبت به قیمت خودروی بدون رنگ محاسبه کرد."
+                )
+            }
             if (chassisPart != null && spec.overall == null &&
                 spec.parts.values.none { it == PartState.PAINTED || it == PartState.REPLACED }) {
                 throw ServiceException(
@@ -400,7 +407,8 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
             val notes = mutableListOf("خودرو: ${model.optString("brandName").trim()} ${model.optString("modelName").trim()}، تیپ: ${type.optString("carTypeName")}، سال: $year.")
 
             if (adjustedChassisRange != null) {
-                notes += "قیمت مرجع همراه مکانیک: ${formatMoney(low)} تا ${formatMoney(high)} تومان؛ افت تخمینی مستقل شاسی ${chassisSeverity!!.minPercent} تا ${chassisSeverity.maxPercent}٪ روی بازه اعمال شد (درصد بیشتر از حداقل قیمت و درصد کمتر از حداکثر قیمت کسر شد)."
+                val appliedSeverity = chassisSeverity ?: error("Missing validated chassis severity")
+                notes += "قیمت مرجع همراه مکانیک: ${formatMoney(low)} تا ${formatMoney(high)} تومان؛ افت تخمینی مستقل شاسی ${appliedSeverity.minPercent} تا ${appliedSeverity.maxPercent}٪ روی بازه اعمال شد (درصد بیشتر از حداقل قیمت و درصد کمتر از حداکثر قیمت کسر شد)."
                 notes += "ضرایب شاسی فرض‌های محاسباتی اتوما هستند، نه پارامترهای تأییدشده همراه مکانیک؛ خسارت سازه‌ای نیازمند کارشناسی است."
             }
             if (spec.mileageIsDefault) notes += "کارکرد پیش‌فرض ${spec.mileage} کیلومتر بر اساس سالانه ۳۰ هزار کیلومتر در نظر گرفته شد."
