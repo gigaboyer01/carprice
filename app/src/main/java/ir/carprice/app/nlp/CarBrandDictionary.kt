@@ -46,6 +46,7 @@ internal object CarBrandDictionary {
             it.key.startsWith("jac_") || it.key == "kmc_j7"
         },
         group("chery", "چری", listOf("چری", "chery")) { it.key.startsWith("chery_") },
+        group("fownix", "فونیکس", listOf("فونیکس", "fownix")) { it.key.startsWith("chery_tiggo") },
         group("lifan", "لیفان", listOf("لیفان", "lifan")) { it.key.startsWith("lifan_") },
         group("haima", "هایما", listOf("هایما", "haima")) { it.key.startsWith("haima_") },
         group("changan", "چانگان", listOf("چانگان", "changan")) { it.key.startsWith("changan_") },
@@ -54,7 +55,7 @@ internal object CarBrandDictionary {
 
     /** Handles dotted acronyms (M.V.M) and split English model codes (X-22). */
     fun normalizeName(value: String): String =
-        PersianCarParser.normalize(value)
+        VehicleTerms.normalize(value)
             .replace(Regex("(?<![a-z])m\\s*[.\\- ]\\s*v\\s*[.\\- ]\\s*m(?![a-z])"), "mvm")
             .replace(Regex("(?<![a-z0-9])([a-z])[-_ ]+(\\d{1,3})(?![0-9])"), "$1$2")
             .replace(Regex("\\s+"), " ")

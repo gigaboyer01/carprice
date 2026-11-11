@@ -23,6 +23,14 @@ internal object VehicleNameMatcher {
         val first: Int = -1,
         val endExclusive: Int = -1
     )
+    private data class Alias(val car: CatalogCar, val name: String, val pattern: Regex)
+    private val aliases by lazy {
+        CarCatalog.cars.flatMap { car ->
+            (car.aliases + car.title).map(CarBrandDictionary::normalizeName).filter { it.isNotEmpty() }.distinct().map { name ->
+                Alias(car, name, Regex("(?<![\\p{L}\\d])" + Regex.escape(name) + "(?![\\p{L}\\d])"))
+            }
+        }
+    }
 
     private val nonModelWords = setOf(
         "قیمت", "تومان", "میلیون", "هزار", "هزارتا", "کیلومتر", "کارکرد",
@@ -36,20 +44,16 @@ internal object VehicleNameMatcher {
         val brands = CarBrandDictionary.recognized(text)
         val brandName = brands.joinToString(" / ") { it.title }.takeIf { it.isNotBlank() }
 
-        val allExact = CarCatalog.cars.flatMap { car ->
-            (car.aliases + car.title).distinct().flatMap aliasLoop@{ alias ->
-                val normalized = CarBrandDictionary.normalizeName(alias)
-                if (normalized.isEmpty()) return@aliasLoop emptyList<Evidence>()
-                Regex("(?<![\\p{L}\\d])" + Regex.escape(normalized) + "(?![\\p{L}\\d])")
-                    .findAll(text).mapNotNull { match ->
+        val allExact = aliases.flatMap { alias ->
+                val normalized = alias.name
+                alias.pattern.findAll(text).mapNotNull { match ->
                         val tail = text.substring(match.range.last + 1).trimStart()
                         if (normalized.all(Char::isDigit) && Regex(
                                 "^(?:هزار|میلیون|تومان|ریال|کیلومتر|کارکرد|تا)(?![\\p{L}])"
                             ).containsMatchIn(tail)) null
-                        else Evidence(car, 400 + normalized.length * 5,
+                        else Evidence(alias.car, 400 + normalized.length * 5,
                             match.range.first, match.range.last + 1)
                     }.toList()
-            }
         }
         // "پراید 131" contains "پراید" and "131", but it is ONE model.
         // Ignore shorter aliases when a larger, explicit alias spans them.
@@ -108,8 +112,8 @@ internal object VehicleNameMatcher {
             .filter { it.length >= 4 && it !in nonModelWords }.take(7)
 
         return CarCatalog.cars.mapNotNull { car ->
-            val score = (car.aliases + car.title).maxOfOrNull { alias ->
-                val normalized = CarBrandDictionary.normalizeName(alias)
+            val score = aliases.asSequence().filter { it.car.key == car.key }.maxOfOrNull { alias ->
+                val normalized = alias.name
                 if (normalized.contains(' ') || normalized.length < 5 || tokens.isEmpty()) 0
                 else {
                     val distance = tokens.minOfOrNull { token ->

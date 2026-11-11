@@ -64,6 +64,25 @@ class PersianCarParserTest {
         assertEquals(PartState.PAINTED, changed.spec.parts["گلگیر جلو راست"])
     }
 
+    @Test fun unpaintedCorrectionReplacesOnlyTheNamedPanel() {
+        val first = parser.parse("کاپوت رنگ شده، گلگیر جلو راست رنگ شده")
+        for (correction in listOf("کاپوت بیرنگ", "کاپوت بی‌رنگه", "کاپوت بی رنگ", "کاپوت بدونرنگ", "کاپوت رنگنخورده")) {
+            val updated = parser.parse(correction, first.spec).spec
+            assertEquals(correction, PartState.ORIGINAL, updated.parts["کاپوت"])
+            assertEquals(correction, PartState.PAINTED, updated.parts["گلگیر جلو راست"])
+            assertNull(correction, updated.overall)
+        }
+    }
+
+    @Test fun negatingUnpaintedDoesNotAssertOriginalPaint() {
+        val first = parser.parse("کاپوت رنگ شده").spec
+        assertEquals(PartState.PAINTED, parser.parse("کاپوت بی رنگ نیست", first).spec.parts["کاپوت"])
+        assertEquals(PartState.PAINTED, parser.parse("کاپوت بیرنگ نبود", first).spec.parts["کاپوت"])
+        val unknownHood = parser.parse("کاپوت بیرنگ نیست و گلگیر جلو راست رنگ شده").spec
+        assertNull(unknownHood.parts["کاپوت"])
+        assertEquals(PartState.PAINTED, unknownHood.parts["گلگیر جلو راست"])
+    }
+
     @Test fun brandChangeResetsUnrelatedProperties() {
         val first = parser.parse("جک جی۷ مدل ۱۴۰۲ سفید ۴۵ هزار تا")
         val next = parser.parse("پژو ۲۰۶ مدل ۱۳۹۸", first.spec)

@@ -49,7 +49,8 @@ class ConversationInterpreterTest {
         val result = interpreter.parse("MVM مدل ۱۴۰۲", session)
         assertNull(result.spec.carKey)
         assertEquals(1402, result.spec.year)
-        assertEquals(3, result.choices.size)
+        assertEquals(setOf("mvm_x22", "mvm_x33", "mvm_x33_cross", "mvm_x33_s", "mvm_x55", "mvm_x55_pro"),
+            result.choices.mapNotNull { it.value }.toSet())
     }
 
     @Test fun newConversationDoesNotInheritOldVehicle() {

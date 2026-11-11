@@ -30,7 +30,7 @@ internal class ConversationInterpreter(private val parser: PersianCarParser) {
                 ParseResult(session.spec.copy(carKey = "search:$value"), listOf("خودرو"))
             !sinceEstimate && pending?.detail?.startsWith("تیپ خودرو مبهم") == true && extracted.changed.isNotEmpty() &&
                 extracted.choices.isEmpty() && extracted.changed.all { it == "تیپ" } ->
-                ParseResult(session.spec.copy(trim = value), listOf("تیپ"))
+                ParseResult(session.spec.copy(trim = value, typeId = null), listOf("تیپ"), extracted.warnings)
             !sinceEstimate && (pending?.detail?.startsWith("مدل خودرو مبهم") == true ||
                 pending?.detail?.startsWith("این خودرو در فهرست") == true) && extracted.changed.isEmpty() && extracted.choices.isEmpty() ->
                 ParseResult(session.spec.copy(carKey = "search:$value", trim = null), listOf("خودرو"))

@@ -1,6 +1,8 @@
 package ir.carprice.app.ui
 
 import android.content.SharedPreferences
+import android.icu.util.Calendar as IcuCalendar
+import android.icu.util.ULocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,17 +20,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import java.util.Calendar
+
+enum class YearCheck { IDLE, CHECKING, VALID, INVALID, UNAVAILABLE, CHOICE }
 
 data class ChatUiState(
     val session: ChatSession = ChatSession(UUID.randomUUID().toString()),
     val history: List<HistoryEntity> = emptyList(),
     val calculating: Boolean = false,
+    val parsing: Boolean = false,
+    val yearCheck: YearCheck = YearCheck.IDLE,
     val darkMode: Boolean = false,
     val loaded: Boolean = false
-)
+) {
+    val canCalculate: Boolean get() = loaded && !parsing && !calculating && session.spec.ready && yearCheck == YearCheck.VALID
+}
 
 class ChatViewModel(
     private val repository: ChatRepository,
@@ -39,6 +49,40 @@ class ChatViewModel(
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
     private val interpreter = ConversationInterpreter(parser)
     private var navigationVersion = 0L
+    private var yearCheckVersion = 0L
+
+    private fun applyDefaultMileage(spec: VehicleSpec): VehicleSpec = withDefaultMileage(
+        spec,
+        IcuCalendar.getInstance(ULocale.forLanguageTag("fa-IR-u-ca-persian")).get(IcuCalendar.YEAR),
+        Calendar.getInstance().get(Calendar.YEAR)
+    )
+
+    private fun checkYear(session: ChatSession) {
+        val spec = session.spec
+        val version = ++yearCheckVersion
+        if (!spec.ready) { _state.update { it.copy(yearCheck = YearCheck.IDLE) }; return }
+        _state.update { it.copy(yearCheck = YearCheck.CHECKING) }
+        viewModelScope.launch {
+            val result = repository.priceClient.checkModelYear(spec)
+            val current = _state.value.session
+            if (version != yearCheckVersion || current.id != session.id || current.spec.carKey != spec.carKey ||
+                current.spec.year != spec.year || current.spec.modelId != spec.modelId ||
+                current.spec.typeId != spec.typeId || current.spec.trim != spec.trim) return@launch
+            if (result == null) { _state.update { it.copy(yearCheck = YearCheck.VALID) }; return@launch }
+            _state.update { it.copy(yearCheck = when {
+                result.choices.isNotEmpty() -> YearCheck.CHOICE
+                result.status == "model_year_missing" -> YearCheck.INVALID
+                else -> YearCheck.UNAVAILABLE
+            }) }
+            val message = if (result.choices.isEmpty()) ChatMessage("assistant", result.detail)
+                else ChatMessage("choice", "مدل دقیق را برای بررسی سال انتخاب کن.", spec = current.spec, result = result)
+            val updated = current.copy(messages = current.messages + message)
+            _state.update { it.copy(session = updated) }
+            persist { repository.save(updated) }
+        }
+    }
+
+    fun retryYearCheck() { checkYear(_state.value.session) }
 
     private fun persist(block: suspend () -> Unit) {
         persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -71,10 +115,30 @@ class ChatViewModel(
 
     fun send(text: String) {
         val value = text.trim()
-        if (value.isEmpty() || _state.value.calculating || !_state.value.loaded) return
+        if (value.isEmpty() || _state.value.calculating || _state.value.parsing || !_state.value.loaded) return
         navigationVersion++
         val session = _state.value.session
-        val parsed = interpreter.parse(value, session)
+        val previousCheck = _state.value.yearCheck
+        if (previousCheck == YearCheck.CHECKING) yearCheckVersion++
+        val now = System.currentTimeMillis()
+        val pending = session.copy(messages = session.messages + ChatMessage("user", value, now))
+        _state.update { it.copy(session = pending, parsing = true, yearCheck = if (previousCheck == YearCheck.CHECKING) YearCheck.IDLE else previousCheck) }
+        viewModelScope.launch {
+        val parsed = try {
+            withContext(Dispatchers.Default) { interpreter.parse(value, session) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            val failed = pending.copy(messages = pending.messages + ChatMessage("assistant", "بررسی پیام انجام نشد؛ لطفاً دوباره تلاش کن."))
+            _state.update { it.copy(session = failed, parsing = false) }
+            persist { repository.save(failed) }
+            if (previousCheck == YearCheck.CHECKING) checkYear(failed)
+            return@launch
+        }
+        val invalidMileage = parsed.warnings.any { it.startsWith("کارکرد نامعتبر") }
+        val spec = if (invalidMileage) {
+            if (parsed.spec.mileageIsDefault) parsed.spec.copy(mileage = null, mileageIsDefault = false) else parsed.spec
+        } else applyDefaultMileage(parsed.spec)
         val response = when {
             parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
@@ -82,29 +146,34 @@ class ChatViewModel(
             parsed.changed.isEmpty() -> "از پیام، مشخصات مشخصی استخراج نشد. نام تیپ، سال، کارکرد یا وضعیت دقیق قطعه را بنویس."
             else -> "ثبت شد: ${parsed.changed.joinToString("، ")}. اطلاعات زیر را بررسی کن. برای تغییر هر بخش فقط یک پیام جدید بنویس."
         }
-        val now = System.currentTimeMillis()
-        val messages = session.messages + ChatMessage("user", value, now) +
+        val messages = pending.messages +
             ChatMessage(
                 role = if (parsed.choices.isNotEmpty()) "choice" else if (parsed.changed.isEmpty()) "assistant" else "spec",
-                text = response + if (parsed.warnings.isEmpty()) "" else "\n" + parsed.warnings.joinToString(" "),
+                text = response + (if (parsed.warnings.isEmpty()) "" else "\n" + parsed.warnings.joinToString(" ")) +
+                    (if (spec.mileageIsDefault && (spec.mileage != session.spec.mileage || !session.spec.mileageIsDefault))
+                        "\nکارکرد پیش‌فرض ${formatMoney(spec.mileage!!)} کیلومتر، بر اساس سالانه ۳۰ هزار کیلومتر در نظر گرفته شد." else ""),
                 at = now + 1,
-                spec = if (parsed.changed.isEmpty() && parsed.choices.isEmpty()) null else parsed.spec,
+                spec = if (parsed.changed.isEmpty() && parsed.choices.isEmpty()) null else spec,
                 result = if (parsed.choices.isEmpty()) null else PriceResult(
                     status = "needs_choice", detail = "برای ادامه، مدل دقیق را انتخاب کن.",
                     choices = parsed.choices
                 )
             )
-        val updated = session.copy(spec = parsed.spec, messages = messages)
-        _state.update { it.copy(session = updated) }
+        val updated = pending.copy(spec = spec, messages = messages)
+        _state.update { it.copy(session = updated, parsing = false) }
         persist { repository.save(updated) }
+        if (session.spec.carKey != updated.spec.carKey || session.spec.year != updated.spec.year ||
+            session.spec.modelId != updated.spec.modelId || session.spec.trim != updated.spec.trim ||
+            session.spec.typeId != updated.spec.typeId || previousCheck == YearCheck.CHECKING) checkYear(updated)
+        }
     }
 
     /** Applies a single explicitly selected, validated option and then retries pricing. */
     fun chooseOption(choice: PriceChoice) {
-        if (_state.value.calculating || !_state.value.loaded) return
+        if (_state.value.calculating || _state.value.parsing || !_state.value.loaded) return
         val current = _state.value.session
         val before = current.spec
-        val next: VehicleSpec = when (choice.kind) {
+        val selected: VehicleSpec = when (choice.kind) {
             "catalog" -> {
                 val key = choice.value ?: return
                 val source = if (before.carKey != null && before.carKey != key)
@@ -142,22 +211,24 @@ class ChatViewModel(
             }
             else -> return
         }
+        val next = applyDefaultMileage(selected)
         navigationVersion++
         val now = System.currentTimeMillis()
         val updated = current.copy(
             spec = next,
             messages = current.messages + ChatMessage("user", choice.label, now) +
-                ChatMessage("assistant", "انتخاب شد: ${choice.label}" +
-                    if (next.ready) "" else "؛ سال ساخت را هم بنویس.", now + 1)
+                ChatMessage("spec", "انتخاب شد: ${choice.label}" +
+                    if (next.ready) "" else "؛ سال ساخت را هم بنویس.", now + 1, spec = next)
         )
         _state.update { it.copy(session = updated) }
         persist { repository.save(updated) }
-        if (next.ready) calculate()
+        if (before.carKey != next.carKey || before.year != next.year || before.modelId != next.modelId ||
+            before.trim != next.trim || before.typeId != next.typeId) checkYear(updated)
     }
 
     fun calculate() {
         val session = _state.value.session
-        if (_state.value.calculating || !session.spec.ready || !_state.value.loaded) return
+        if (!_state.value.canCalculate) return
         navigationVersion++
         _state.update { it.copy(calculating = true) }
         viewModelScope.launch {
@@ -169,7 +240,7 @@ class ChatViewModel(
                 PriceResult(status = "unavailable", detail = "استعلام انجام نشد: ${e.javaClass.simpleName}")
             }
             val text = when {
-                price.available -> "بازه قیمت از همراه مکانیک دریافت شد. جزئیات شرایط محاسبه را بررسی کن."
+                price.available -> ""
                 price.status == "needs_choice" -> "برای محاسبه، انتخاب دقیق‌تری لازم است."
                 else -> "قیمت قابل ارائه نیست. ${price.detail}"
             }
@@ -177,7 +248,8 @@ class ChatViewModel(
                 role = "estimate", text = text, at = System.currentTimeMillis(),
                 spec = session.spec, result = price
             )
-            val updated = session.copy(messages = session.messages + message)
+            val current = _state.value.session
+            val updated = current.copy(messages = current.messages + message)
             _state.update { it.copy(session = updated, calculating = false) }
             // Always snapshot each calculation attempt: even unsuccessful attempts are auditable.
             persist { repository.recordAttempt(updated, price) }
@@ -185,20 +257,22 @@ class ChatViewModel(
     }
 
     fun newChat() {
-        if (_state.value.calculating || !_state.value.loaded) return
+        if (_state.value.calculating || _state.value.parsing || !_state.value.loaded) return
         navigationVersion++
         val session = ChatSession(UUID.randomUUID().toString())
-        _state.update { it.copy(session = session) }
+        yearCheckVersion++
+        _state.update { it.copy(session = session, yearCheck = YearCheck.IDLE) }
         persist { repository.save(session) }
     }
 
     fun openHistory(id: String) {
-        if (_state.value.calculating || !_state.value.loaded) return
+        if (_state.value.calculating || _state.value.parsing || !_state.value.loaded) return
         val version = ++navigationVersion
         viewModelScope.launch {
             val copy = repository.reopenHistory(id) ?: return@launch
             if (version != navigationVersion || _state.value.calculating) return@launch
-            _state.update { it.copy(session = copy) }
+            _state.update { it.copy(session = copy, yearCheck = YearCheck.IDLE) }
+            checkYear(copy)
         }
     }
 

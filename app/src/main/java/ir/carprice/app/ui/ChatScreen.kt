@@ -1,6 +1,7 @@
 package ir.carprice.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,14 +23,20 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import ir.carprice.app.data.HistoryEntity
+import ir.carprice.app.R
 import ir.carprice.app.domain.*
 import ir.carprice.app.theme.ChatInputDark
 import ir.carprice.app.theme.ChatInputLight
@@ -65,7 +73,7 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
         gesturesEnabled = false,
         drawerContent = {
             ModalDrawerSheet(
-                modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(0.8f),
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.9f),
                 drawerContainerColor = MaterialTheme.colorScheme.background
             ) {
                 HistoryPanel(
@@ -110,6 +118,10 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (state.parsing && state.session.messages.none { it.role == "spec" }) item {
+                        SpecificationCard(spec = VehicleSpec(), enabled = false, yearCheck = YearCheck.IDLE,
+                            processing = true, onRetryYear = {}, onCalculate = {})
+                    }
                     itemsIndexed(state.session.messages.asReversed()) { reversedIndex, message ->
                         val index = state.session.messages.lastIndex - reversedIndex
                         MessageItem(
@@ -117,7 +129,10 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                             isLatestSpec = index == state.session.messages.indexOfLast { it.role == "spec" },
                             isCurrentResult = message.spec == state.session.spec && index == state.session.messages.indexOfLast { it.result != null },
                             calculating = state.calculating,
-                            ready = state.session.spec.ready,
+                            processing = state.parsing || state.calculating,
+                            ready = state.canCalculate,
+                            yearCheck = state.yearCheck,
+                            onRetryYear = viewModel::retryYearCheck,
                             onCalculate = viewModel::calculate,
                             onChoose = viewModel::chooseOption
                         )
@@ -125,12 +140,19 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
                 }
             }
             MessageComposer(
-                enabled = state.loaded && !state.calculating,
+                enabled = state.loaded && !state.calculating && !state.parsing,
                 calculating = state.calculating,
                 onSend = viewModel::send
             )
         }
     }
+}
+
+@Composable
+private fun BrandMark(modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.background.red < 0.2f
+    Image(painter = painterResource(if (dark) R.drawable.carprice_logo_white else R.drawable.carprice_logo_black),
+        contentDescription = null, modifier = modifier, colorFilter = ColorFilter.tint(if (dark) Color.White else Color.Black))
 }
 
 @Composable
@@ -145,15 +167,6 @@ private fun ChatHeader(
         modifier = Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(40.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.DirectionsCar, null, tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text("کارنما", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
@@ -186,15 +199,10 @@ private fun WelcomePanel(modifier: Modifier, onExample: (String) -> Unit) {
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            modifier = Modifier.size(65.dp).clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
+            modifier = Modifier.size(65.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Outlined.AutoAwesome, null,
-                modifier = Modifier.size(30.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            BrandMark(Modifier.size(65.dp))
         }
         Spacer(Modifier.height(18.dp))
         Text(
@@ -241,7 +249,10 @@ private fun MessageItem(
     isLatestSpec: Boolean,
     isCurrentResult: Boolean,
     calculating: Boolean,
+    processing: Boolean,
     ready: Boolean,
+    yearCheck: YearCheck,
+    onRetryYear: () -> Unit,
     onCalculate: () -> Unit,
     onChoose: (PriceChoice) -> Unit
 ) {
@@ -254,7 +265,7 @@ private fun MessageItem(
             modifier = Modifier.fillMaxWidth(if (user) 0.88f else 0.95f),
             horizontalAlignment = if (user) Alignment.Start else Alignment.End
         ) {
-            if (message.result?.available != false) Surface(
+            if (message.text.isNotBlank() && message.result == null) Surface(
                 color = if (user) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(
                     topStart = 21.dp, topEnd = 21.dp,
@@ -280,26 +291,30 @@ private fun MessageItem(
                     SpecificationCard(
                         spec = spec,
                         enabled = isLatestSpec && ready && !calculating,
+                        yearCheck = if (isLatestSpec) yearCheck else YearCheck.IDLE,
+                        processing = isLatestSpec && (processing || yearCheck == YearCheck.CHECKING),
+                        onRetryYear = onRetryYear,
                         onCalculate = onCalculate
                     )
                 }
             }
             message.result?.let { result ->
                 Spacer(Modifier.height(8.dp))
-                ResultCard(result, spec = message.spec, onCalculate = onCalculate, onChoose = onChoose, calculating = calculating || !isCurrentResult)
+                ResultCard(result, spec = message.spec, onCalculate = onCalculate, onChoose = onChoose, calculating = calculating || !isCurrentResult, ready = ready)
             }
         }
     }
 }
 
 @Composable
-private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: () -> Unit) {
+private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: YearCheck, processing: Boolean, onRetryYear: () -> Unit, onCalculate: () -> Unit) {
     ElevatedCard(
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Box {
+        Column(Modifier.blur(if (processing) 6.dp else 0.dp).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Outlined.CheckCircle, null,
@@ -313,11 +328,16 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: 
             DetailRow("خودرو", spec.car?.title ?: "نامشخص", "سال", spec.year?.let { faDigits(it.toString()) } ?: "نامشخص")
             Spacer(Modifier.height(8.dp))
             DetailRow(
-                "کارکرد",
+                if (spec.mileageIsDefault) "کارکرد پیش‌فرض" else "کارکرد",
                 spec.mileage?.let { formatMoney(it) + " کیلومتر" } ?: "نامشخص",
                 "رنگ",
                 spec.color ?: "نامشخص"
             )
+            if (spec.mileageIsDefault) {
+                Spacer(Modifier.height(6.dp))
+                Text("برآورد بر اساس سالانه ۳۰ هزار کیلومتر است؛ می‌توانی کارکرد دقیق را وارد کنی.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (!spec.trim.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 InfoLine("تیپ", spec.trim)
@@ -341,6 +361,12 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: 
                 Spacer(Modifier.height(9.dp))
                 Text("برای محاسبه، نام خودرو و سال باید مشخص باشند.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
+            when (yearCheck) {
+                YearCheck.INVALID -> Text("این مشخصات در سرویس پیدا نشد؛ مدل یا سال را اصلاح کن.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                YearCheck.CHOICE -> Text("برای ادامه، مدل یا تیپ دقیق را انتخاب کن.", style = MaterialTheme.typography.labelSmall)
+                YearCheck.UNAVAILABLE -> TextButton(onClick = onRetryYear) { Text("بررسی دوباره مدل و سال") }
+                else -> Unit
+            }
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onCalculate,
@@ -348,7 +374,9 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: 
                 shape = RoundedCornerShape(15.dp),
                 modifier = Modifier.fillMaxWidth().height(47.dp)
             ) {
-                Text("محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
+                val incomplete = !spec.ready || spec.mileage == null || spec.color == null ||
+                    (spec.parts.isEmpty() && spec.overall == null)
+                Text(if (incomplete) "تکمیل مشخصات" else "محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -356,6 +384,19 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, onCalculate: 
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (processing) {
+            Box(
+                modifier = Modifier.matchParentSize()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.62f))
+                    .clickable { }
+                    .semantics { contentDescription = "در حال تحلیل مشخصات" },
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
         }
     }
 }
@@ -395,7 +436,8 @@ private fun ResultCard(
     spec: VehicleSpec?,
     onCalculate: () -> Unit,
     onChoose: (PriceChoice) -> Unit,
-    calculating: Boolean
+    calculating: Boolean,
+    ready: Boolean
 ) {
     ElevatedCard(
         shape = RoundedCornerShape(22.dp),
@@ -413,6 +455,17 @@ private fun ResultCard(
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
+                spec?.let {
+                    Spacer(Modifier.height(14.dp))
+                    Text("خلاصه خودرو", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    InfoLine("خودرو", result.resolvedModel ?: it.selectedModelName ?: it.car?.title ?: "نامشخص")
+                    InfoLine("سال", it.year?.let { year -> faDigits(year.toString()) } ?: "نامشخص")
+                    InfoLine("تیپ", result.resolvedTrim ?: it.trim ?: "نامشخص")
+                    InfoLine(if (it.mileageIsDefault) "کارکرد پیش‌فرض" else "کارکرد", it.mileage?.let { km -> formatMoney(km) + " کیلومتر" } ?: "نامشخص")
+                    InfoLine("رنگ", it.color ?: "نامشخص")
+                    it.overall?.let { condition -> InfoLine("بدنه", condition) }
+                    it.parts.forEach { (part, condition) -> InfoLine(part, condition.label) }
+                }
             } else if (result.status != "needs_choice") {
                 Text("قیمت در دسترس نیست", style = MaterialTheme.typography.titleMedium)
             }
@@ -430,7 +483,7 @@ private fun ResultCard(
             }
             if (result.choices.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                result.choices.take(12).forEach { choice ->
+                result.choices.forEach { choice ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -454,7 +507,7 @@ private fun ResultCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                TextButton(onClick = onCalculate, enabled = !calculating && spec?.ready == true) {
+                TextButton(onClick = onCalculate, enabled = !calculating && ready && spec?.ready == true) {
                     Text("استعلام مجدد")
                 }
             }
@@ -517,15 +570,12 @@ private fun MessageComposer(
                     )
             ) {
                 Icon(
-                    Icons.AutoMirrored.Outlined.Send, "ارسال پیام",
+                    Icons.Outlined.ArrowUpward, "ارسال پیام",
                     tint = if (value.isNotBlank() && enabled) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(19.dp)
                 )
             }
-        }
-        if (calculating) {
-            Text("در حال دریافت قیمت...", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
         }
     }
 }

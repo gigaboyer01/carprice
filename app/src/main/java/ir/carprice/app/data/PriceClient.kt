@@ -6,8 +6,10 @@ import ir.carprice.app.domain.PartState
 import ir.carprice.app.domain.PriceResult
 import ir.carprice.app.domain.VehicleSpec
 import ir.carprice.app.nlp.PersianCarParser
+import ir.carprice.app.nlp.VehicleTerms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -33,20 +35,27 @@ private class ServiceException(
     val choices: List<PriceChoice> = emptyList()
 ) : Exception(message)
 
-class PriceClient {
+class PriceClient(private val testFetch: ((String) -> String)? = null) {
     private val base = "https://www.hamrah-mechanic.com"
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
-    private fun norm(value: String) = PersianCarParser.normalize(value)
+    private fun norm(value: String) = VehicleTerms.normalize(value)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
     private fun normalizeTrim(value: String, carKey: String?): String {
         var normalized = norm(value)
             .replace(Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic|اتومات)(?![\\p{L}\\d])"), "اتوماتیک")
             .replace(Regex("(?<![\\p{L}\\d])(?:پانا|پاناروما|panorama|panoramic)(?![\\p{L}\\d])"), "پانوراما")
+            .replace(Regex("(?<![\\p{L}\\d])(?:type|tip|تیب)\\s*(?=\\d)"), "تیپ ")
+            .replace(Regex("(?<=تیپ)(?=\\d)"), " ")
         if (carKey == "peugeot_207") normalized = normalized.replace("پانوراما", "سقف شیشه ای")
         return normalized
     }
 
+    private fun hasAllTrimFeatures(name: String, required: List<String>): Boolean = required.all { part ->
+        Regex("(?<![\\p{L}\\d])${Regex.escape(part)}(?![\\p{L}\\d])").containsMatchIn(name)
+    }
+
     private fun fetch(path: String, limit: Int = 2_000_000): String {
+        testFetch?.let { return it(path) }
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.connectTimeout = 12_000
         connection.readTimeout = 20_000
@@ -67,6 +76,79 @@ class PriceClient {
 
     private fun items(array: JSONArray?): List<JSONObject> =
         if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+
+    /** Checks provider availability, not the actual production history of the vehicle. */
+    suspend fun checkModelYear(spec: VehicleSpec): PriceResult? = withContext(Dispatchers.IO) {
+        val car = spec.car ?: return@withContext null
+        val year = spec.year ?: return@withContext null
+        try {
+            val id = spec.modelId ?: run {
+                val modelCode = car.aliases.asSequence().mapNotNull {
+                    Regex("(?i)(?<![a-z0-9])([a-z]{1,5}[- ]?\\d{1,3})(?!\\d)").find(it)?.value
+                }.firstOrNull()?.replace(Regex("[- ]"), "")
+                val terms = (listOf(car.title) + listOfNotNull(modelCode) + car.aliases.sortedBy { it.length })
+                    .filter { it.length >= 2 }.distinct().take(4)
+                val names = (car.aliases + car.title).map(::norm).toSet()
+                val found = mutableListOf<JSONObject>()
+                for (term in terms) {
+                    val response = JSONObject(fetch("/api/v1/car/brand-model-search?search=" + encode(term)))
+                    if (response.optInt("status", -1) != 0) return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ بعداً دوباره تلاش کن.")
+                    val models = response.optJSONObject("result")?.optJSONArray("models")
+                        ?: return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ پاسخ سرویس ناقص بود.")
+                    found += items(models)
+                }
+                val exact = found.filter { norm(it.optString("modelName")) in names }
+                    .distinctBy { it.optInt("modelId") }
+                val chosen = exact.singleOrNull()?.optInt("modelId")?.takeIf { it > 0 }
+                if (chosen == null) {
+                    val candidates = (exact.ifEmpty { found }).filter { it.optInt("modelId") > 0 }
+                        .distinctBy { it.optInt("modelId") }.take(12)
+                    val choices = candidates.map { item -> PriceChoice(
+                        kind = "model", id = item.optInt("modelId"), modelId = item.optInt("modelId"),
+                        label = (item.optString("brandName").trim() + " " + item.optString("modelName").trim()).trim(),
+                        brand = item.optString("brandName"), brandSlug = item.optString("brandEnglishName"),
+                        modelSlug = item.optString("modelEnglishName")
+                    ) }
+                    return@withContext PriceResult(status = if (choices.isEmpty()) "unavailable" else "needs_choice",
+                        detail = if (choices.isEmpty()) "مدل دقیق در سرویس پیدا نشد؛ سال ساخت هنوز بررسی نشده است."
+                        else "برای بررسی سال، مدل دقیق را انتخاب کن؛ اگر خودرویت در فهرست نیست نامش را اصلاح کن.",
+                        choices = choices)
+                }
+                chosen
+            }
+            val response = JSONObject(fetch("/api/v1/common/carbrandsnew/getcartypenew/PriceFeature?modelId=[$id]&year=[$year]"))
+            val rows = response.optJSONObject("data")?.optJSONArray("result")
+            if (!response.optBoolean("isSuccess", false) || rows == null)
+                return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ بعداً دوباره تلاش کن.")
+            if ((0 until rows.length()).any { i ->
+                val row = rows.optJSONObject(i)
+                row == null || !row.has("carTypeId") || !row.has("carYear")
+            }) return@withContext PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ پاسخ سرویس ناقص بود.")
+            val availableTypes = items(rows).filter {
+                it.optInt("carTypeId") > 0 && (it.optInt("carYear") == year || it.optInt("carYear") == 0)
+            }
+            if (availableTypes.isEmpty()) return@withContext PriceResult(status = "model_year_missing", detail = "برای ${spec.title()} در سرویس تیپی پیدا نشد؛ سال یا مدل را بررسی کن.")
+            if (spec.typeId != null && availableTypes.none { it.optInt("carTypeId") == spec.typeId })
+                return@withContext PriceResult(status = "model_year_missing", detail = "تیپ انتخاب‌شده برای این مدل و سال در سرویس موجود نیست.")
+            val trim = normalizeTrim(spec.trim.orEmpty(), spec.carKey)
+            val parts = trim.split(" ").filter { it.length > 1 || it.all(Char::isDigit) }
+            // TU5 is a known alternate name for the Pars LX, not a provider trim token.
+            val required = if (spec.carKey == "peugeot_pars" && "tu5" in parts) parts.filterNot { it == "tu5" || it == "دنده" || it == "ای" } + "lx" else parts
+            val relevantTypes = if (spec.typeId != null) availableTypes.filter { it.optInt("carTypeId") == spec.typeId } else availableTypes
+            if (required.isNotEmpty() && relevantTypes.none { row ->
+                    val name = normalizeTrim(row.optString("carTypeName"), spec.carKey)
+                    hasAllTrimFeatures(name, required)
+                }) {
+                return@withContext PriceResult(status = "needs_choice", detail = "تیپ واردشده برای این مدل و سال در سرویس تأیید نشد؛ در صورت وجود، تیپ درست را انتخاب کن یا مشخصات را اصلاح کن.",
+                    choices = availableTypes.take(12).map { PriceChoice(kind = "trim", id = it.optInt("carTypeId"), label = it.optString("carTypeName").trim()) })
+            }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PriceResult(status = "unavailable", detail = "بررسی سال در سرویس ممکن نشد؛ اتصال را بررسی کن و دوباره تلاش کن.")
+        }
+    }
 
     suspend fun getBasePrice(spec: VehicleSpec, messages: List<String> = emptyList()): PriceResult = withContext(Dispatchers.IO) {
         try {
@@ -210,17 +292,22 @@ class PriceClient {
             }
             val lastMessage = normalizeTrim(messages.lastOrNull().orEmpty(), spec.carKey)
             val featureText = "$lastMessage $trim"
-            val modifiers = listOf("سقف شیشه ای", "پانوراما", "صندوقدار", "نیمه فول", "فول", "توربو", "آپشنال", "دوگانه", "tu5p", "esp")
-                .filter { featureText.contains(it) && !(it == "فول" && featureText.contains("نیمه فول")) }
+            val modifiers = listOf("سقف شیشه ای", "پانوراما", "صندوقدار", "نیمه فول", "فول", "توربو", "آپشنال", "اسپرت", "پرو", "دوگانه", "tu5p", "esp")
+                .filter { featureText.contains(it) && !(it == "فول" && featureText.contains("نیمه فول")) && (it != "پرو" || spec.carKey == "mvm_x22") }
             fun typeName(type: JSONObject) = normalizeTrim(type.optString("carTypeName"), spec.carKey)
             val eligible = types.filter { type ->
                 val name = typeName(type)
                 modifiers.all { name.contains(it) } && (!parsTu5 || name == "اتوماتیک" || name == "lx" || name.startsWith("lx "))
             }
             val exactType = eligible.filter { trim.isNotEmpty() && typeName(it) == trim }
-            val literal = eligible.filter { val n = typeName(it); n.isNotEmpty() && lastMessage.contains(n) }
+            val literal = eligible.filter {
+                val n = typeName(it)
+                val trimTokens = trim.split(" ").filter { token -> token.length > 1 || token.all(Char::isDigit) }
+                n.isNotEmpty() && Regex("(?<![\\p{L}\\d])${Regex.escape(n)}(?![\\p{L}\\d])").containsMatchIn(lastMessage) &&
+                    (trim.isEmpty() || hasAllTrimFeatures(n, trimTokens))
+            }
             val features = eligible.filter { type ->
-                trim.isNotEmpty() && trim.split(" ").filter { it.length > 1 }.all { typeName(type).contains(it) }
+                trim.isNotEmpty() && hasAllTrimFeatures(typeName(type), trim.split(" ").filter { it.length > 1 || it.all(Char::isDigit) })
             }
             val matched = when {
                 exactType.isNotEmpty() -> exactType
@@ -228,11 +315,12 @@ class PriceClient {
                 else -> features
             }
             val type = if (spec.typeId != null) {
-                types.singleOrNull { it.optInt("carTypeId") == spec.typeId }
+                eligible.singleOrNull { it.optInt("carTypeId") == spec.typeId &&
+                    (trim.isEmpty() || hasAllTrimFeatures(typeName(it), trim.split(" ").filter { token -> token.length > 1 || token.all(Char::isDigit) })) }
                     ?: throw ServiceException("unavailable", "تیپ انتخاب‌شده دیگر برای این خودرو و سال وجود ندارد؛ دوباره انتخاب کن.")
             } else when {
                 types.size == 1 && trim.isEmpty() -> types.single()
-                eligible.size == 1 && (parsTu5 || modifiers.isNotEmpty()) -> eligible.single()
+                eligible.size == 1 && (parsTu5 || modifiers.isNotEmpty()) && (trim.isEmpty() || matched.isNotEmpty()) -> eligible.single()
                 matched.size == 1 -> matched.single()
                 else -> {
                     val suggestions = (matched.ifEmpty { eligible.ifEmpty { types } }).distinctBy { it.optInt("carTypeId") }
@@ -275,7 +363,7 @@ class PriceClient {
                 throw ServiceException("bad_response", "قیمت یا مشخصات دریافتی از سرویس معتبر نیست.")
             val notes = mutableListOf("خودرو: ${model.optString("brandName").trim()} ${model.optString("modelName").trim()}، تیپ: ${type.optString("carTypeName")}، سال: $year.")
 
-            if (spec.mileage == null) notes += "کارکرد مشخص نشده؛ مبنای پیش‌فرض سرویس ${page.optLong("defaultKilometer")} کیلومتر است."
+            if (spec.mileageIsDefault) notes += "کارکرد پیش‌فرض ${spec.mileage} کیلومتر بر اساس سالانه ۳۰ هزار کیلومتر در نظر گرفته شد."
             if (spec.color == null) notes += "رنگ مشخص نشده و مقدار پیش‌فرض سرویس استفاده شده است."
 
             if (spec.overall == "نامشخص") notes += "وضعیت بدنه نامشخص است؛ قیمت صرفاً اولیه و مبتنی بر پیش‌فرض سرویس است."
@@ -283,7 +371,9 @@ class PriceClient {
                 "فقط وضعیت قطعات ذکرشده ارسال شد؛ برای سایر قطعات از پیش‌فرض سرویس استفاده شده است."
             PriceResult(low = low, high = high, source = "hamrah-calculator",
                 status = if (spec.overall == "نامشخص") "base_only" else "estimate",
-                detail = notes.joinToString(" "))
+                detail = notes.joinToString(" "),
+                resolvedModel = "${model.optString("brandName").trim()} ${model.optString("modelName").trim()}".trim(),
+                resolvedTrim = type.optString("carTypeName").trim().takeIf { it.isNotEmpty() })
         } catch (e: ServiceException) {
             PriceResult(status = e.status, detail = e.message, choices = e.choices)
         } catch (_: SocketTimeoutException) {

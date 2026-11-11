@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_background">#193E55</color>
+    <color name="launcher_background">#00000000</color>
     <item name="ic_launcher" type="mipmap">@drawable/ic_launcher</item>
     <item name="ic_launcher_round" type="mipmap">@drawable/ic_launcher</item>
 </resources>

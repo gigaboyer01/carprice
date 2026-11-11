@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
-        android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M27,65 L27,58 Q27,53 33,52 L40,51 L45,43 Q47,40 51,40 L63,40 Q67,40 70,44 L75,51 L79,53 Q82,54 82,58 L82,65 L76,65 M39,65 L69,65 M27,65 L32,65 M42,51 L70,51" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M35.5,65 m-4.5,0 a4.5,4.5 0,1 0,9 0 a4.5,4.5 0,1 0,-9 0 M72.5,65 m-4.5,0 a4.5,4.5 0,1 0,9 0 a4.5,4.5 0,1 0,-9 0" />
-    <path android:fillColor="@android:color/transparent" android:strokeColor="#8ED8D4"
-        android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M39,34 L47,29 L54,32 L64,25 M59,25 L64,25 L64,30" />
-</vector>
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="12dp">
+    <bitmap android:src="@drawable/carprice_logo_black" android:gravity="fill" android:tint="#000000" />
+</inset>

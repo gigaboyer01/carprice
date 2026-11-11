@@ -31,9 +31,9 @@ class PersianCarParser {
         PartRule("گلگیر (محل نامشخص)", Regex("گلگیر"))
     )
     private data class Hit(val name: String, val start: Int, val end: Int)
-    private data class StateHit(val state: PartState, val start: Int, val end: Int)
+    private data class StateHit(val state: PartState?, val start: Int, val end: Int)
     private val stateTokens = Regex(
-        "تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
+        "تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
     )
     private val colorAliases = listOf(
         "سفید صدفی" to listOf("سفید صدفی", "سفید مرواریدی"),
@@ -50,7 +50,7 @@ class PersianCarParser {
     )
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
-        val t = normalize(message)
+        val t = KeyboardCorrection.correct(normalize(message))
         val changed = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
@@ -68,6 +68,17 @@ class PersianCarParser {
             previous, emptyList(), listOf("نام برند و مدل با هم مطابقت ندارند؛ برند یا مدل را اصلاح کن.")
         )
         val matchedCar = vehicleMatch.car
+        if (matchedCar != null) {
+            val normalizedInput = VehicleTerms.normalize(t)
+            val modelName = VehicleTerms.normalize(matchedCar.title)
+            val unexplainedVariant = listOf("کراس", "پرو", "پلاس", "صندوقدار", "mc").firstOrNull { variant ->
+                val mentioned = Regex("(?<![\\p{L}\\d])${Regex.escape(variant)}(?![\\p{L}\\d])").containsMatchIn(normalizedInput)
+                val inModel = Regex("(?<![\\p{L}\\d])${Regex.escape(variant)}(?![\\p{L}\\d])").containsMatchIn(modelName)
+                mentioned && !inModel && !(variant == "پرو" && matchedCar.key == "mvm_x22")
+            }
+            if (unexplainedVariant != null) return ParseResult(VehicleSpec(), emptyList(),
+                listOf("نسخهٔ «$unexplainedVariant» برای این مدل تأیید نشده؛ نام دقیق خودرو را دوباره بنویس."))
+        }
         if (vehicleMatch.alternatives.isNotEmpty()) {
             warnings += when {
                 vehicleMatch.mentionedBrand != null && vehicleMatch.alternatives.size == 1 ->
@@ -127,7 +138,7 @@ class PersianCarParser {
         }
         if (kmMatch != null && km == null) warnings += "کارکرد نامعتبر است؛ کارکرد دقیق را دوباره بنویس."
         if (km != null) {
-            result = result.copy(mileage = km, notes = result.notes.filterNot { it.startsWith("کارکرد نامعتبر") })
+            result = result.copy(mileage = km, mileageIsDefault = false, notes = result.notes.filterNot { it.startsWith("کارکرد نامعتبر") })
             changed += "کارکرد"
         }
 
@@ -154,15 +165,35 @@ class PersianCarParser {
         }
 
         // A trim is a combination of independent features; a gearbox word is not required.
+        val featureText = VehicleTerms.normalize(t)
+        val numberWords = mapOf("یک" to "1", "اول" to "1", "دو" to "2", "دوم" to "2", "سه" to "3", "سوم" to "3", "چهار" to "4", "پنجم" to "5", "پنج" to "5", "شش" to "6", "هفت" to "7", "هشت" to "8", "نه" to "9", "ده" to "10")
+        val numberedTrims = Regex("(?<![\\p{L}\\d])(?:تیپ|تیب|type|tip)\\s*[:：-]?\\s*(\\d{1,2}|یک|اول|دو|دوم|سه|سوم|چهار|پنج|پنجم|شش|هفت|هشت|ده)(?![\\p{L}\\d])")
+            .findAll(featureText).filterNot { hit ->
+                Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(featureText.substring(hit.range.last + 1))
+            }.map { numberWords[it.groupValues[1]] ?: it.groupValues[1] }.distinct().toList()
+        if (numberedTrims.size > 1) {
+            warnings += "چند تیپ ذکر شده؛ فقط تیپ موردنظر را مشخص کن."
+            result = result.copy(trim = null, typeId = null)
+            changed += "تیپ"
+        }
         val trimParts = buildList {
+            if (numberedTrims.size == 1) add("تیپ ${numberedTrims.single()}")
             if ("اتومات" in t || "خودکار" in t || Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic)(?![\\p{L}\\d])").containsMatchIn(t)) add("اتوماتیک")
-            else if ("دنده ای" in t || "دستی" in t) add("دنده‌ای")
+            else if ("دنده ای" in featureText || "دستی" in t) add("دنده‌ای")
             if (Regex("(?<![\\p{L}\\d])(?:پانا|پانوراما|پاناروما|panorama|panoramic)(?![\\p{L}\\d])").containsMatchIn(t)) add("پانوراما")
-            if ("آپشنال" in t) add("آپشنال")
-            if ("توربو" in t) add("توربو")
+            if ("آپشنال" in featureText) add("آپشنال")
+            if ("توربو" in featureText) add("توربو")
+            if ("اسپرت" in featureText) add("اسپرت")
+            // The provider represents X22 Pro as a trim, unlike X55 Pro as a separate model.
+            if (result.carKey == "mvm_x22" && Regex("(?<![\\p{L}\\d])پرو(?![\\p{L}\\d])").containsMatchIn(featureText)) add("پرو")
+            if ("نیمه فول" in featureText) add("نیمه فول")
+            else if (Regex("(?<![\\p{L}])فول(?![\\p{L}])").containsMatchIn(featureText)) add("فول")
             if ("3رادار" in t || "3 رادار" in t || "سه رادار" in t) add("۳ رادار")
             if ("gt line" in t || "جی تی لاین" in t) add("GT LINE")
-            if (Regex("(?<![a-z])glx(?![a-z])").containsMatchIn(t)) add("GLX")
+            if (Regex("(?<![a-z])glx(?![a-z])").containsMatchIn(featureText)) add("GLX")
+            if (Regex("(?<![\\p{L}\\d])lx(?![\\p{L}\\d])").containsMatchIn(featureText)) add("LX")
+            if (Regex("(?<![\\p{L}\\d])ie(?![\\p{L}\\d])").containsMatchIn(featureText)) add("IE")
+            if (Regex("(?<![\\p{L}\\d])اکسلنت(?![\\p{L}\\d])").containsMatchIn(featureText)) add("اکسلنت")
             if (Regex("(?<![a-z0-9])tu5p(?![a-z0-9])").containsMatchIn(t)) add("TU5P")
             if (Regex("(?<![a-z0-9])tu5(?![a-z0-9])|(?<![\\p{L}])تی\\s*یو\\s*5(?!\\d)").containsMatchIn(t)) add("TU5")
             if (Regex("(?<![a-z0-9])esp(?![a-z0-9])").containsMatchIn(t)) add("ESP")
@@ -170,6 +201,10 @@ class PersianCarParser {
         }
         if (trimParts.isNotEmpty()) {
             var previousTrim = result.trim.orEmpty()
+            if (numberedTrims.size == 1) {
+                previousTrim = previousTrim.replace(Regex("(?:تیپ|type|tip)\\s*\\d{1,2}(?!\\d)"), " ")
+                result = result.copy(notes = result.notes.filterNot { it.startsWith("چند تیپ ذکر شده") })
+            }
             if (trimParts.any { it == "اتوماتیک" || it == "دنده‌ای" }) {
                 previousTrim = previousTrim.replace(Regex("اتوماتیک|دنده[‌ ]?ای"), " ")
             }
@@ -187,10 +222,6 @@ class PersianCarParser {
                 result = result.copy(overall = "دوررنگ (طبق گفته کاربر)")
                 changed += "وضعیت کلی"
             }
-            if (Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:سالم|بی\\s*رنگ|بدون\\s*رنگ)").containsMatchIn(clause)) {
-                result = result.copy(overall = "بدنه بدون رنگ (طبق گفته کاربر)")
-                changed += "وضعیت کلی"
-            }
             val hits = mutableListOf<Hit>()
             for (rule in parts) for (match in rule.regex.findAll(clause)) {
                 val h = Hit(rule.name, match.range.first, match.range.last + 1)
@@ -199,21 +230,32 @@ class PersianCarParser {
                 hits += h
             }
             val ordered = hits.sortedBy { it.start }
-            val statuses = stateTokens.findAll(clause).mapNotNull {
-                classify(it.value)?.let { state -> StateHit(state, it.range.first, it.range.last + 1) }
+            val explicitWholeBody = Regex("(?:کل|تمام)?\\s*بدنه\\s*(?:سالم|بی\\s*رنگ|بدون\\s*رنگ(?:\\s*شدگی)?)(?![\\p{L}])").containsMatchIn(clause)
+            val noPaint = Regex("(?<![\\p{L}])(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?(?![\\p{L}])")
+                .findAll(clause).any { hit ->
+                    !Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(clause.substring(hit.range.last + 1))
+                }
+            if ((explicitWholeBody || (noPaint && ordered.isEmpty())) &&
+                !Regex("(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)(?![\\p{L}])").containsMatchIn(clause)) {
+                result = result.copy(overall = "بدنه بدون رنگ (طبق گفته کاربر)")
+                changed += "وضعیت کلی"
+            }
+            val statuses = stateTokens.findAll(clause).map {
+                StateHit(classify(it.value), it.range.first, it.range.last + 1)
             }.toList()
             for ((index, hit) in ordered.withIndex()) {
                 val nextStart = ordered.getOrNull(index + 1)?.start ?: clause.length + 1
                 val local = statuses.firstOrNull { it.start >= hit.end && it.start < nextStart }
                 val status = local ?: statuses.singleOrNull()
-                if (status != null) {
+                val partState = status?.state
+                if (partState != null) {
                     if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
                         nextParts.remove("گلگیر (محل نامشخص)")
                         if (hit.name.endsWith("چپ")) nextParts.remove("گلگیر چپ (محل نامشخص)")
                         if (hit.name.endsWith("راست")) nextParts.remove("گلگیر راست (محل نامشخص)")
                     }
                     if (hit.name.startsWith("شاسی") && "نامشخص" !in hit.name) nextParts.remove("شاسی (محل نامشخص)")
-                    nextParts[hit.name] = status.state
+                    nextParts[hit.name] = partState
                     changed += "وضعیت بدنه"
                     if ("نامشخص" in hit.name) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
                 }
@@ -233,16 +275,20 @@ class PersianCarParser {
         return ParseResult(result, changed.distinct(), warnings.distinct(), choices)
     }
 
-    private fun classify(raw: String): PartState? = when {
-        "تعویض نشده" in raw || "تعویض نیست" in raw || "عوض نشده" in raw -> PartState.NOT_REPLACED
-        "رنگ نیست" in raw || "رنگ نخورده" in raw || "رنگ نداره" in raw ||
-            "رنگ نشده" in raw || "بی رنگ" in raw || "بدون رنگ" in raw || "فابریک" in raw -> PartState.ORIGINAL
-        "تعویض" in raw || "عوض" in raw -> PartState.REPLACED
-        "ضربه" in raw -> PartState.HIT
-        "صافکاری" in raw -> PartState.REPAIRED
-        "رنگ" in raw -> PartState.PAINTED
-        "سالم" in raw -> PartState.HEALTHY
-        else -> null
+    private fun classify(raw: String): PartState? {
+        val compact = raw.replace(Regex("\\s+"), "")
+        return when {
+            Regex("^(?:بی|بدون)رنگ(?:شدگی)?(?:نیست|نبود)$").matches(compact) -> null
+            "تعویضنشده" in compact || "تعویضنیست" in compact || "عوضنشده" in compact -> PartState.NOT_REPLACED
+            "رنگنیست" in compact || "رنگنخورده" in compact || "رنگنداره" in compact ||
+                "رنگنشده" in compact || "بیرنگ" in compact || "بدونرنگ" in compact || "فابریک" in compact -> PartState.ORIGINAL
+            "تعویض" in compact || "عوض" in compact -> PartState.REPLACED
+            "ضربه" in compact -> PartState.HIT
+            "صافکاری" in compact -> PartState.REPAIRED
+            "رنگ" in compact -> PartState.PAINTED
+            "سالم" in compact -> PartState.HEALTHY
+            else -> null
+        }
     }
 
     companion object {

@@ -16,10 +16,14 @@ object CarCatalog {
         CatalogCar("jac_s5", "جک S5", "جک", listOf("جک اس 5", "جک s5", "jac s5", "s5")),
         CatalogCar("jac_s3", "جک S3", "جک", listOf("جک اس 3", "جک s3", "jac s3")),
         CatalogCar("peugeot_207", "پژو ۲۰۷", "ایران خودرو", listOf("پژو 207", "207", "۲۰۷", "peugeot 207", "207i")),
+        CatalogCar("peugeot_207_sd", "پژو ۲۰۷ صندوقدار", "ایران خودرو", listOf("پژو 207 صندوقدار", "207 صندوقدار", "207 صندوق دار", "207 sd", "peugeot 207 sd")),
+        CatalogCar("peugeot_207_mc", "پژو ۲۰۷ MC", "ایران خودرو", listOf("پژو 207 mc", "207 mc", "peugeot 207 mc", "207 ام سی", "پژو 207 ام سی")),
         CatalogCar("peugeot_206", "پژو ۲۰۶", "ایران خودرو", listOf("پژو 206", "206", "۲۰۶", "peugeot 206")),
+        CatalogCar("peugeot_206_sd", "پژو ۲۰۶ صندوقدار", "ایران خودرو", listOf("پژو 206 صندوقدار", "206 صندوقدار", "206 صندوق دار", "206 sd", "peugeot 206 sd")),
         CatalogCar("peugeot_pars", "پژو پارس", "ایران خودرو", listOf("پژو پارس", "پارس سال", "پارس", "pars", "peugeot pars", "persia", "peugeot persia", "پژو پرشیا", "پرشیا")),
         CatalogCar("tara", "تارا", "ایران خودرو", listOf("تارا", "tara")),
-        CatalogCar("dena", "دنا پلاس", "ایران خودرو", listOf("دنا پلاس", "دناپلاس", "dena", "dena plus", "denaplus")),
+        CatalogCar("dena", "دنا پلاس", "ایران خودرو", listOf("دنا پلاس", "دناپلاس", "dena plus", "denaplus")),
+        CatalogCar("dena_base", "دنا", "ایران خودرو", listOf("دنا", "dena")),
         CatalogCar("saipa_cerato", "سراتو سایپا", "سایپا", listOf("سراتو سایپا", "سراتو مونتاژ", "سراتو", "saipa cerato", "cerato")),
         CatalogCar("kia_optima", "کیا اپتیما", "کیا", listOf("کیا اپتیما", "اپتیما", "optima", "kia optima")),
         CatalogCar("fidelity", "فیدلیتی", "بهمن موتور", listOf("فیدلیتی", "fidelity")),
@@ -31,9 +35,11 @@ object CarCatalog {
         CatalogCar("peugeot_405", "پژو ۴۰۵", "ایران خودرو", listOf("پژو 405", "405", "۴۰۵", "peugeot 405")),
         CatalogCar("kia_cerato", "کیا سراتو", "کیا", listOf("کیا سراتو", "سراتو کیا", "سراتو", "kia cerato", "cerato")),
         CatalogCar("kia_rio", "کیا ریو", "کیا", listOf("کیا ریو", "ریو", "kia rio", "rio")),
+        CatalogCar("kia_rio_sedan", "کیا ریو صندوقدار", "کیا", listOf("ریو صندوقدار", "ریو صندوق دار", "kia rio sedan", "rio sedan", "ریو sedan")),
         CatalogCar("saipa_rio", "ریو سایپا", "سایپا", listOf("ریو سایپا", "ریو مونتاژ", "ریو", "saipa rio", "rio")),
         CatalogCar("toyota_camry", "تویوتا کمری", "تویوتا", listOf("تویوتا کمری", "کمری", "camry")),
         CatalogCar("toyota_corolla", "تویوتا کرولا", "تویوتا", listOf("تویوتا کرولا", "کرولا", "corolla")),
+        CatalogCar("toyota_corolla_cross", "تویوتا کرولا کراس", "تویوتا", listOf("کرولا کراس", "corolla cross", "تویوتا کرولا کراس", "toyota corolla cross")),
         CatalogCar("toyota_rav4", "تویوتا راو۴", "تویوتا", listOf("تویوتا راو 4", "راو4", "راو 4", "rav4", "toyota rav4")),
         CatalogCar("toyota_prado", "تویوتا پرادو", "تویوتا", listOf("تویوتا پرادو", "پرادو", "prado")),
         CatalogCar("toyota_landcruiser", "تویوتا لندکروزر", "تویوتا", listOf("تویوتا لندکروزر", "لندکروزر", "لند کروزر", "land cruiser", "landcruiser", "toyota land cruiser")),
@@ -73,15 +79,21 @@ object CarCatalog {
         CatalogCar("benz_s500", "مرسدس S500", "بنز", listOf("بنز s500", "مرسدس s500", "s500")),
         CatalogCar("benz_cla", "مرسدس CLA", "بنز", listOf("بنز cla", "مرسدس cla", "cla")),
         CatalogCar("chery_tiggo7", "چری تیگو ۷", "چری", listOf("چری تیگو 7", "تیگو 7", "tiggo 7", "تیگو7")),
+        CatalogCar("chery_tiggo7_pro", "فونیکس تیگو ۷ پرو", "فونیکس", listOf("تیگو 7 پرو", "تیگو7 پرو", "چری تیگو 7 پرو", "فونیکس تیگو 7 پرو", "tiggo 7 pro", "tiggo7 pro", "تیگو 7 پرو f7", "f7")),
         CatalogCar("chery_tiggo8", "چری تیگو ۸", "چری", listOf("چری تیگو 8", "تیگو 8", "tiggo 8", "تیگو8")),
         CatalogCar("mvm_x22", "ام‌وی‌ام X22", "ام وی ام", listOf("ام وی ام x22", "mvm x22", "x22", "ام وی ام ایکس 22", "mvm x 22", "x 22", "x-22", "ایکس 22", "ایکس۲۲")),
         CatalogCar("mvm_x33", "ام‌وی‌ام X33", "ام وی ام", listOf("ام وی ام x33", "mvm x33", "x33", "ام وی ام ایکس 33", "mvm x 33", "x 33", "x-33", "ایکس 33", "ایکس۳۳")),
+        CatalogCar("mvm_x33_cross", "ام‌وی‌ام X33 کراس", "ام وی ام", listOf("x33 کراس", "x33 cross", "x33cross", "mvm x33 cross", "ام وی ام x33 کراس", "ایکس 33 کراس", "ایکس۳۳ کراس", "x33 کراس")),
+        CatalogCar("mvm_x33_s", "ام‌وی‌ام X33 S", "ام وی ام", listOf("x33 s", "x33 اس", "ام وی ام x33 s", "mvm x33 s", "ایکس 33 اس")),
         CatalogCar("mvm_x55", "ام‌وی‌ام X55", "ام وی ام", listOf("ام وی ام x55", "mvm x55", "x55", "ام وی ام ایکس 55", "mvm x 55", "x 55", "x-55", "ایکس 55", "ایکس۵۵")),
+        CatalogCar("mvm_x55_pro", "ام‌وی‌ام X55 پرو", "ام وی ام", listOf("ام وی ام x55 پرو", "mvm x55 pro", "x55 pro", "x55 پرو", "x 55 pro", "x-55 pro", "ایکس 55 پرو", "ایکس۵۵ پرو")),
         CatalogCar("lifan_x60", "لیفان X60", "لیفان", listOf("لیفان x60", "x60")),
         CatalogCar("lifan_820", "لیفان ۸۲۰", "لیفان", listOf("لیفان 820", "820")),
         CatalogCar("haima_s7", "هایما S7", "هایما", listOf("هایما s7", "s7")),
         CatalogCar("haima_s5", "هایما S5", "هایما", listOf("هایما s5", "s5")),
         CatalogCar("changan_cs35", "چانگان CS35", "چانگان", listOf("چانگان cs35", "cs35")),
+        CatalogCar("changan_cs35_plus", "چانگان CS35 پلاس", "چانگان", listOf("cs35 plus", "cs35 پلاس", "چانگان cs35 پلاس", "changan cs35 plus")),
+        CatalogCar("changan_cs55_plus", "چانگان CS55 پلاس", "چانگان", listOf("cs55 plus", "cs55 پلاس", "چانگان cs55 پلاس", "changan cs55 plus")),
         CatalogCar("samand_ef7", "سمند EF7", "ایران خودرو", listOf("سمند ef7", "سمند ای اف 7", "سمند", "samand", "samand ef7")),
         CatalogCar("saipa_131", "پراید ۱۳۱", "سایپا", listOf("پراید 131", "131", "saipa 131", "pride 131")),
         CatalogCar("saipa_111", "پراید ۱۱۱", "سایپا", listOf("پراید 111", "111", "saipa 111", "pride 111"))
@@ -110,11 +122,21 @@ data class VehicleSpec(
     val brandSlug: String? = null,
     val modelSlug: String? = null,
     val selectedModelName: String? = null,
-    val selectedBrandName: String? = null
+    val selectedBrandName: String? = null,
+    val mileageIsDefault: Boolean = false
 ) {
     val car get() = CarCatalog.byKey(carKey)
     val ready get() = car != null && year != null
     fun title() = (selectedModelName ?: car?.title ?: "خودروی نامشخص") + (year?.let { " · ${faDigits(it.toString())}" } ?: "")
+}
+
+/** Uses whole model-year differences and never overwrites user-entered mileage. */
+fun withDefaultMileage(spec: VehicleSpec, persianYear: Int, gregorianYear: Int): VehicleSpec {
+    val year = spec.year ?: return spec
+    if (!spec.ready || spec.notes.any { it.startsWith("کارکرد نامعتبر") } ||
+        (spec.mileage != null && !spec.mileageIsDefault)) return spec
+    val currentYear = if (year < 1700) persianYear else gregorianYear
+    return spec.copy(mileage = (currentYear - year).coerceAtLeast(0).toLong() * 30_000L, mileageIsDefault = true)
 }
 
 data class ParseResult(val spec: VehicleSpec, val changed: List<String>, val warnings: List<String> = emptyList(), val choices: List<PriceChoice> = emptyList())
@@ -137,6 +159,8 @@ data class PriceResult(
     val source: String = "hamrah-base",
     val status: String,
     val detail: String,
+    val resolvedModel: String? = null,
+    val resolvedTrim: String? = null,
     val retrievedAt: Long = System.currentTimeMillis(),
     val choices: List<PriceChoice> = emptyList()
 ) {

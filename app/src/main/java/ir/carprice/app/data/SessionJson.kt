@@ -11,6 +11,7 @@ object SessionJson {
         put("carKey", value.carKey ?: JSONObject.NULL)
         put("year", value.year ?: JSONObject.NULL)
         put("mileage", value.mileage ?: JSONObject.NULL)
+        put("mileageIsDefault", value.mileageIsDefault)
         put("color", value.color ?: JSONObject.NULL)
         put("trim", value.trim ?: JSONObject.NULL)
         put("overall", value.overall ?: JSONObject.NULL)
@@ -37,6 +38,7 @@ object SessionJson {
             carKey = obj.optString("carKey").takeIf { it.isNotBlank() && it != "null" },
             year = obj.optInt("year").takeIf { it != 0 },
             mileage = if (obj.isNull("mileage") || !obj.has("mileage")) null else obj.optLong("mileage"),
+            mileageIsDefault = obj.optBoolean("mileageIsDefault", false),
             color = obj.optString("color").takeIf { it.isNotBlank() && it != "null" },
             trim = obj.optString("trim").takeIf { it.isNotBlank() && it != "null" },
             parts = parts,
@@ -61,6 +63,8 @@ object SessionJson {
                 put("source", p.source)
                 put("status", p.status)
                 put("detail", p.detail)
+                put("resolvedModel", p.resolvedModel ?: JSONObject.NULL)
+                put("resolvedTrim", p.resolvedTrim ?: JSONObject.NULL)
                 put("retrievedAt", p.retrievedAt)
                 put("choices", JSONArray().apply { p.choices.forEach { choice ->
                     put(JSONObject().apply {
@@ -91,6 +95,8 @@ object SessionJson {
                     source = it.optString("source", "hamrah-base"),
                     status = it.optString("status", "unavailable"),
                     detail = it.optString("detail"),
+                    resolvedModel = it.optString("resolvedModel").takeIf { v -> v.isNotBlank() && v != "null" },
+                    resolvedTrim = it.optString("resolvedTrim").takeIf { v -> v.isNotBlank() && v != "null" },
                     retrievedAt = it.optLong("retrievedAt"),
                     choices = it.optJSONArray("choices")?.let { arr ->
                         (0 until arr.length()).mapNotNull { index ->
