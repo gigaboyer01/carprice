@@ -6,8 +6,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Pure Kotlin/JVM offline semantic corpus. No Retrofit, HttpURLConnection,
- * PriceClient or remote services; not even a mocked HTTP request is made.
+ * Pure Kotlin/JVM offline semantic corpus. Uses only the local
+ * interpretation engine and data models. No networking or pricing calls.
  */
 class LocalBodySemanticOfflineCorpusTest {
     private val doors = listOf("درب جلو چپ", "درب جلو راست", "درب عقب چپ", "درب عقب راست")
