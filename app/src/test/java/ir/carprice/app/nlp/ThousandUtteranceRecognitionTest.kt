@@ -78,7 +78,7 @@ class ThousandUtteranceRecognitionTest {
         "یه {car} داریم مدل ۹۷، سفید، ۳۰ هزار تا کار",
         "{car} مدل ۱۴۰۱ بدنه سفید و کاپوت رنگ خورده",
         "مشتری پرسیده {car} مدل ۱۴۰۲ سفید و کاپوت صافکاری بدون رنگ",
-        "کارکرد {car} مدل ۱۴۰۰ حدود ۱۵۰۰۰ و رنگش مشکیه",
+        "این {car} مدل ۱۴۰۰ حدود ۱۵۰۰۰ تا کار کرده و رنگش مشکیه",
         "{car} مدل ۱۳۹۶؛ کاپوت ضربه خورده",
         "برای {car} مدل ۱۳۹۸ رنگ سفید نیست مشکیه",
         "این {car} مدل ۱۴۰۰، کاپوت تعویض نشده و بدنه فابریکه",
@@ -157,6 +157,7 @@ class ThousandUtteranceRecognitionTest {
                     }
                     5 -> assertEquals("short year: $text", 1397, parsed.spec.year)
                     7 -> assertEquals("PDR: $text", PartState.PAINTLESS_REPAIRED, parsed.spec.parts["کاپوت"])
+                    8 -> assertEquals("15k colloquial mileage: $text", 15000L, parsed.spec.mileage)
                     10 -> assertEquals("negated color: $text", "مشکی", parsed.spec.color)
                     11 -> assertNotEquals("NOT replaced: $text", PartState.REPLACED, parsed.spec.parts["کاپوت"])
                     13 -> assertEquals("left fender: $text", PartState.PAINTED, parsed.spec.parts["گلگیر جلو چپ"])
