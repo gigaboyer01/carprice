@@ -360,7 +360,7 @@ class PersianCarParser {
             "ضربه" in compact -> PartState.HIT
             "صافکاری" in compact -> PartState.REPAIRED
             "رنگ" in compact -> PartState.PAINTED
-            "سالم" in compact -> PartState.HEALTHY
+            "سالم" in compact -> PartState.ORIGINAL // A healthy correction clears prior damage; no item is stored.
             else -> null
         }
     }
