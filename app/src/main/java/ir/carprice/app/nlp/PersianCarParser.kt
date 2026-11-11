@@ -25,17 +25,17 @@ class PersianCarParser {
         PartRule("کاپوت", Regex("کاپوت|درب\\s*موتور")),
         PartRule("صندوق", Regex("صندوق|درب\\s*صندوق")),
         PartRule("سقف", Regex("سقف")),
-        PartRule("گلگیر جلو راست", Regex("گلگیر\s*(?:سمت\s*)?راست\s*جلو|گلگیر\s*سمت\s*جلو\s*راست")),
-        PartRule("گلگیر جلو چپ", Regex("گلگیر\s*(?:سمت\s*)?چپ\s*جلو|گلگیر\s*سمت\s*جلو\s*چپ")),
-        PartRule("درب جلو راست", Regex("(?:درب|در)\s*(?:سمت\s*)?راست\s*جلو|(?:درب|در)\s*سمت\s*جلو\s*راست")),
-        PartRule("درب جلو چپ", Regex("(?:درب|در)\s*(?:سمت\s*)?چپ\s*جلو|(?:درب|در)\s*سمت\s*جلو\s*چپ")),
-        PartRule("گلگیر جلو (سمت نامشخص)", Regex("گلگیر\s*(?:سمت\s*)?جلو")),
-        PartRule("گلگیر عقب (سمت نامشخص)", Regex("گلگیر\s*(?:سمت\s*)?عقب")),
-        PartRule("درب جلو (سمت نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?جلو")),
-        PartRule("درب عقب (سمت نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?عقب")),
-        PartRule("درب چپ (محل نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?چپ")),
-        PartRule("درب راست (محل نامشخص)", Regex("(?:درب|در)\s*(?:سمت\s*)?راست")),
-        PartRule("درب (محل نامشخص)", Regex("(?<![\p{L}])(?:درب|در)(?![\p{L}])")),
+        PartRule("گلگیر جلو راست", Regex("گلگیر\\s*(?:سمت\\s*)?راست\\s*جلو|گلگیر\\s*سمت\\s*جلو\\s*راست")),
+        PartRule("گلگیر جلو چپ", Regex("گلگیر\\s*(?:سمت\\s*)?چپ\\s*جلو|گلگیر\\s*سمت\\s*جلو\\s*چپ")),
+        PartRule("درب جلو راست", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست\\s*جلو|(?:درب|در)\\s*سمت\\s*جلو\\s*راست")),
+        PartRule("درب جلو چپ", Regex("(?:درب|در)\\s*(?:سمت\\s*)?چپ\\s*جلو|(?:درب|در)\\s*سمت\\s*جلو\\s*چپ")),
+        PartRule("گلگیر جلو (سمت نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?جلو")),
+        PartRule("گلگیر عقب (سمت نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?عقب")),
+        PartRule("درب جلو (سمت نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?جلو")),
+        PartRule("درب عقب (سمت نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?عقب")),
+        PartRule("درب چپ (محل نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?چپ")),
+        PartRule("درب راست (محل نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست")),
+        PartRule("درب (محل نامشخص)", Regex("(?<![\\p{L}])(?:درب|در)(?![\\p{L}])")),
         PartRule("سینی (محل نامشخص)", Regex("سینی")),
         PartRule("گلگیر چپ (محل نامشخص)", Regex("گلگیر\\s*چپ")),
         PartRule("گلگیر راست (محل نامشخص)", Regex("گلگیر\\s*راست")),
@@ -325,7 +325,8 @@ class PersianCarParser {
         result = result.copy(notes = (remainingNotes + warnings).distinct().takeLast(10))
         val choices = vehicleMatch.alternatives.map { car ->
             PriceChoice(kind = "catalog", label = car.title, value = car.key)
-        }.toMutableList()        val unresolved = result.parts.keys.firstOrNull { "نامشخص" in it }
+        }.toMutableList()
+        val unresolved = result.parts.keys.firstOrNull { "نامشخص" in it }
         if (unresolved != null) choices += partOptions(unresolved).map {
             PriceChoice(kind = "part", label = it, part = unresolved, value = it)
         }
