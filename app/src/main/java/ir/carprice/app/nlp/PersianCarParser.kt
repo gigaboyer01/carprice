@@ -75,7 +75,7 @@ class PersianCarParser {
             .replace(Regex("(?<![\\p{L}\\d])(یک|1)\\s*(?:تا\\s*)?(?:درب|در)\\s*سمت\\s*(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
                 hit.groupValues[1] + " درب " + if (hit.groupValues[2] == "راننده") "چپ" else "راست"
             }
-            .replace(Regex("(?<![\\p{L}\\d])(دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|10|[2-9])\\s*(?:تا\\s*)?(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
+            .replace(Regex("(?<![\\p{L}\\d])(دو|سه|چهار|پنج|شش|هفت|هشت|ده|10|[2-9])\\s*(?:تا\\s*)?(?:درب|در)\\s*(?:سمت\\s*)?(راننده|شاگرد|شاکرد)(?![\\p{L}])")) { hit ->
                 hit.groupValues[1] + " درب " + if (hit.groupValues[2] == "راننده") "چپ" else "راست"
             }
             // Explicit rear/front after driver or passenger overrides the
@@ -434,7 +434,7 @@ class PersianCarParser {
             // Recognize every explicitly counted panel group in the clause.
             // Quantity is structured state, not merely a note: each selected
             // panel consumes precisely one slot, in a subsequent explicit reply.
-            val countPattern = Regex("(?<![\\p{L}\\d])(یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|10|[1-9])\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
+            val countPattern = Regex("(?<![\\p{L}\\d])(یک|دو|سه|چهار|پنج|شش|هفت|هشت|ده|10|[1-9])\\s*(?:تا\\s*)?(درب|در|گلگیر)(?![\\p{L}])")
             val counts = countPattern.findAll(clause).toList()
             for ((i, quantityMention) in counts.withIndex()) {
                 val quantity = when (quantityMention.groupValues[1]) {
