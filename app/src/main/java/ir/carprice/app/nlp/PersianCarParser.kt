@@ -47,7 +47,7 @@ class PersianCarParser {
     private data class Hit(val name: String, val start: Int, val end: Int)
     private data class StateHit(val state: PartState?, val start: Int, val end: Int)
     private val stateTokens = Regex(
-        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|صافکاری\\s*با\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*(?:نداره|ندارد)|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
+        "(?:آسیب|اسیب)\\s*(?:دیده|دیدگی|خورده|جزئی|جزیی+|جزی|خفیف|سطحی|متوسط|معمولی|شدید)|صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|صافکاری\\s*با\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*(?:نداره|ندارد)|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
     )
     private val colorAliases = listOf(
         "سفید صدفی" to listOf("سفید صدفی", "سفید مرواریدی"),
@@ -79,6 +79,18 @@ class PersianCarParser {
                 listOf("وضعیت بدنه")
             )
         }
+        val severityFollowup = ChassisPricing.detect(t)
+        val unclassifiedChassis = previous.parts.filter { (key, state) ->
+            key.startsWith("شاسی") && state == PartState.HIT && key !in previous.chassisSeverities
+        }.keys
+        if (unclassifiedChassis.size == 1 && severityFollowup != null &&
+            !Regex("کاپوت|گلگیر|سقف|درب|صندوق|سینی|ستون|اتاق").containsMatchIn(t)) {
+            val target = unclassifiedChassis.single()
+            return ParseResult(
+                previous.copy(chassisSeverities = previous.chassisSeverities + (target to severityFollowup)),
+                listOf("شدت آسیب شاسی")
+            )
+        }
         val pendingLocation = previous.parts.keys.filter { "نامشخص" in it }
         if (pendingLocation.size == 1 && (Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t) ||
             partOptions(pendingLocation.single()).any { normalize(it) == t })) {
@@ -93,6 +105,7 @@ class PersianCarParser {
             }.singleOrNull()
             if (chosen != null) return ParseResult(
                 previous.copy(parts = (previous.parts - old) + (chosen to previous.parts.getValue(old)),
+                    chassisSeverities = (previous.chassisSeverities - old) + listOfNotNull(previous.chassisSeverities[old]?.let { chosen to it }),
                     notes = previous.notes.filterNot { it.startsWith("محل دقیق") }),
                 listOf("وضعیت بدنه")
             )
@@ -263,6 +276,7 @@ class PersianCarParser {
             changed += "تیپ"
         }
         val nextParts = result.parts.toMutableMap()
+        val nextChassisSeverities = result.chassisSeverities.toMutableMap()
         for (clause in t.split(Regex("[،,؛;\\n]")).map { it.trim() }) {
             if (clause.isEmpty()) continue
             if (Regex("دور\\s*رنگ").containsMatchIn(clause)) {
@@ -308,14 +322,21 @@ class PersianCarParser {
                 }
                 val prefixState = if (index == 0) statuses.lastOrNull { it.end <= hit.start && hit.start - it.end <= 3 } else null
                 val status = local ?: shared ?: prefixState
-                val partState = status?.state
+                val isChassis = hit.name.startsWith("شاسی")
+                val chassisSection = if (ordered.count { it.name.startsWith("شاسی") } == 1)
+                    clause else clause.substring(hit.start, (nextStart - 1).coerceAtMost(clause.length))
+                val severity = if (isChassis) ChassisPricing.detect(chassisSection) else null
+                val partState = status?.state ?: if (severity != null && isChassis) PartState.HIT else null
                 if (partState != null) {
                     if (hit.name.startsWith("گلگیر") && "نامشخص" !in hit.name) {
                         nextParts.remove("گلگیر (محل نامشخص)")
                         if (hit.name.endsWith("چپ")) nextParts.remove("گلگیر چپ (محل نامشخص)")
                         if (hit.name.endsWith("راست")) nextParts.remove("گلگیر راست (محل نامشخص)")
                     }
-                    if (hit.name.startsWith("شاسی") && "نامشخص" !in hit.name) nextParts.remove("شاسی (محل نامشخص)")
+                    if (isChassis && "نامشخص" !in hit.name) {
+                        nextParts.remove("شاسی (محل نامشخص)")
+                        nextChassisSeverities.remove("شاسی (محل نامشخص)")
+                    }
                     if (partState in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
                         val removable: (PartState) -> Boolean = when (partState) {
                             PartState.HEALTHY -> { previousState -> previousState == PartState.HIT }
@@ -334,6 +355,15 @@ class PersianCarParser {
                             if (nextParts[hit.name]?.let(removable) == true) nextParts.remove(hit.name)
                         }
                     } else nextParts[hit.name] = partState
+                    if (isChassis) {
+                        if (partState == PartState.HIT) {
+                            if (severity != null) nextChassisSeverities[hit.name] = severity
+                            else if (nextParts[hit.name] == PartState.HIT && previous.parts[hit.name] != PartState.HIT)
+                                nextChassisSeverities.remove(hit.name)
+                        } else if (hit.name !in nextParts) {
+                            nextChassisSeverities.remove(hit.name)
+                        }
+                    }
                     changed += "وضعیت بدنه"
                     if ("نامشخص" in hit.name && hit.name in nextParts) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
                     if (hit.name.startsWith("ستون") || hit.name == "اتاق")
@@ -350,7 +380,9 @@ class PersianCarParser {
             result = result.copy(overall = null)
             changed += "وضعیت کلی"
         }
-        if (nextParts != previous.parts) result = result.copy(parts = nextParts)
+        nextChassisSeverities.keys.retainAll(nextParts.filterValues { it == PartState.HIT }.keys)
+        if (nextParts != result.parts || nextChassisSeverities != result.chassisSeverities)
+            result = result.copy(parts = nextParts, chassisSeverities = nextChassisSeverities)
         val remainingNotes = result.notes.filterNot { note ->
             note.startsWith("محل دقیق") && nextParts.keys.none { it.contains("نامشخص") }
         }
@@ -381,7 +413,7 @@ class PersianCarParser {
             "رنگنیست" in compact || "رنگنخورده" in compact || "رنگنداره" in compact || "رنگندارد" in compact ||
                 "رنگنشده" in compact || "بیرنگ" in compact || "بدونرنگ" in compact || "فابریک" in compact -> PartState.ORIGINAL
             "تعویض" in compact || "عوض" in compact -> PartState.REPLACED
-            "ضربه" in compact -> PartState.HIT
+            "ضربه" in compact || "آسیب" in compact || "اسیب" in compact -> PartState.HIT
             "صافکاری" in compact -> PartState.REPAIRED
             "رنگ" in compact -> PartState.PAINTED
             "سالم" in compact -> PartState.ORIGINAL // A healthy correction clears prior damage; no item is stored.
