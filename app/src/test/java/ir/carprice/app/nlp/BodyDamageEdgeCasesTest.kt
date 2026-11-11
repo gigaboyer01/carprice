@@ -109,4 +109,35 @@ class BodyDamageEdgeCasesTest {
         assertEquals(3, parsed.spec.pendingBodyGroups.sumOf { it.remaining })
         assertTrue(parsed.spec.parts.isEmpty())
     }
+    @Test fun anUnspecifiedOneOfThemReplacementBlocksPricingUntilClarified() {
+        val initial = parser.parse("دو گلگیر رنگ شده").spec
+        val left = BodyDamageResolver.select(initial,
+            BodyDamageResolver.choices(initial).single { it.value == "گلگیر جلو چپ" })!!
+        val complete = BodyDamageResolver.select(left,
+            BodyDamageResolver.choices(left).single { it.value == "گلگیر عقب راست" })!!
+        assertEquals(0, complete.pendingBodyGroups.single().remaining)
+        val unclear = parser.parse("یکی شون هم تعویض شده", complete).spec
+        assertTrue("Unidentified damaged panel must block valuation",
+            "قطعه نامشخص" in unclear.bodyConflicts)
+        val corrected = parser.parse("نه گلگیر عقب راست تعویض شده", unclear).spec
+        assertFalse("Corrective location must clear the pronoun conflict",
+            "قطعه نامشخص" in corrected.bodyConflicts)
+        assertEquals(PartState.REPLACED, corrected.parts["گلگیر عقب راست"])
+        assertEquals(1, corrected.pendingBodyGroups.single().remaining)
+    }
+
+    @Test fun unnamedContradictionCanBeClearedOnlyByAConcreteCorrection() {
+        val unknown = parser.parse("گلگیر رنگ شده و تعویض شده").spec
+        assertTrue("گلگیر (محل نامشخص)" in unknown.bodyConflicts)
+        val corrected = parser.parse("نه گلگیر جلو راست تعویض شده", unknown).spec
+        assertTrue(corrected.bodyConflicts.isEmpty())
+        assertEquals(PartState.REPLACED, corrected.parts["گلگیر جلو راست"])
+    }
+
+    @Test fun persianNoIsNotMisreadAsNineDamagedDoors() {
+        val input = parser.parse("نه درب رنگ شده")
+        assertTrue(input.spec.pendingBodyGroups.isEmpty())
+        assertEquals(PartState.PAINTED, input.spec.parts["درب (محل نامشخص)"])
+    }
+
 }
