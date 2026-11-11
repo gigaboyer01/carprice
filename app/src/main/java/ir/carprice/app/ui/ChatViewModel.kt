@@ -206,14 +206,22 @@ class ChatViewModel(
             "overall" -> before.copy(overall = choice.value ?: return)
             "clearpart" -> before.copy(
                 parts = before.parts - (choice.part ?: return),
+                chassisSeverities = before.chassisSeverities - choice.part,
                 notes = before.notes.filterNot { it.startsWith("برای حذف وضعیت قبلی") }
             )
+            "chassis_severity" -> {
+                val part = choice.part ?: return
+                if (before.parts[part] != PartState.HIT) return
+                val severity = runCatching { ChassisDamageSeverity.valueOf(choice.value ?: "") }.getOrNull() ?: return
+                before.copy(chassisSeverities = before.chassisSeverities + (part to severity))
+            }
             "part" -> {
                 val old = choice.part ?: return
                 val state = before.parts[old] ?: return
                 val newName = choice.value ?: return
                 before.copy(
                     parts = (before.parts - old) + (newName to state),
+                    chassisSeverities = (before.chassisSeverities - old) + listOfNotNull(before.chassisSeverities[old]?.let { newName to it }),
                     notes = before.notes.filterNot { it.startsWith("محل دقیق") }
                 )
             }

@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** Explicit, versioned local JSON for immutable history snapshots. */
 object SessionJson {
     fun spec(value: VehicleSpec): String = JSONObject().apply {
-        put("version", 2)
+        put("version", 3)
         put("carKey", value.carKey ?: JSONObject.NULL)
         put("year", value.year ?: JSONObject.NULL)
         put("mileage", value.mileage ?: JSONObject.NULL)
@@ -16,6 +16,7 @@ object SessionJson {
         put("trim", value.trim ?: JSONObject.NULL)
         put("overall", value.overall ?: JSONObject.NULL)
         put("parts", JSONObject().also { obj -> value.parts.forEach { (key, state) -> obj.put(key, state.name) } })
+        put("chassisSeverities", JSONObject().also { obj -> value.chassisSeverities.forEach { (key, state) -> obj.put(key, state.name) } })
         put("notes", JSONArray(value.notes))
         put("modelId", value.modelId ?: JSONObject.NULL)
         put("typeId", value.typeId ?: JSONObject.NULL)
@@ -33,6 +34,13 @@ object SessionJson {
                 runCatching { PartState.valueOf(p.getString(key)) }.getOrNull()?.let { put(key, it) }
             }
         }
+        val severityObject = obj.optJSONObject("chassisSeverities") ?: JSONObject()
+        val chassisSeverities = buildMap {
+            severityObject.keys().forEach { key ->
+                runCatching { ChassisDamageSeverity.valueOf(severityObject.getString(key)) }
+                    .getOrNull()?.takeIf { parts[key] == PartState.HIT }?.let { put(key, it) }
+            }
+        }
         val notes = obj.optJSONArray("notes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
         VehicleSpec(
             carKey = obj.optString("carKey").takeIf { it.isNotBlank() && it != "null" },
@@ -42,6 +50,7 @@ object SessionJson {
             color = obj.optString("color").takeIf { it.isNotBlank() && it != "null" },
             trim = obj.optString("trim").takeIf { it.isNotBlank() && it != "null" },
             parts = parts,
+            chassisSeverities = chassisSeverities,
             overall = obj.optString("overall").takeIf { it.isNotBlank() && it != "null" },
             notes = notes,
             modelId = if (obj.isNull("modelId") || !obj.has("modelId")) null else obj.optInt("modelId"),

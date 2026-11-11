@@ -115,6 +115,7 @@ data class VehicleSpec(
     val color: String? = null,
     val trim: String? = null,
     val parts: Map<String, PartState> = emptyMap(),
+    val chassisSeverities: Map<String, ChassisDamageSeverity> = emptyMap(),
     val overall: String? = null,
     val notes: List<String> = emptyList(),
     val modelId: Int? = null,
