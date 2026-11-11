@@ -37,8 +37,8 @@ class PersianCarParser {
         PartRule("درب راست (محل نامشخص)", Regex("(?:درب|در)\\s*(?:سمت\\s*)?راست")),
         PartRule("درب (محل نامشخص)", Regex("(?<![\\p{L}])(?:درب|در)(?![\\p{L}])")),
         PartRule("سینی (محل نامشخص)", Regex("سینی")),
-        PartRule("گلگیر چپ (محل نامشخص)", Regex("گلگیر\\s*چپ")),
-        PartRule("گلگیر راست (محل نامشخص)", Regex("گلگیر\\s*راست")),
+        PartRule("گلگیر چپ (محل نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?چپ")),
+        PartRule("گلگیر راست (محل نامشخص)", Regex("گلگیر\\s*(?:سمت\\s*)?راست")),
         PartRule("شاسی (محل نامشخص)", Regex("شاسی")),
         PartRule("گلگیر (محل نامشخص)", Regex("گلگیر")),
         PartRule("ستون (محل نامشخص)", Regex("ستون")),
@@ -69,9 +69,10 @@ class PersianCarParser {
         if (pendingLocation.size == 1 && Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t)) {
             val old = pendingLocation.single()
             val options = partOptions(old)
+            val directlyNamed = options.singleOrNull { normalize(it) == t }
             val frontOrBack = t.contains("جلو") || t.contains("عقب")
             val side = t.contains("چپ") || t.contains("راست")
-            val chosen = options.filter {
+            val chosen = directlyNamed ?: options.filter {
                 (!frontOrBack || it.contains(if (t.contains("جلو")) "جلو" else "عقب")) &&
                     (!side || it.contains(if (t.contains("چپ")) "چپ" else "راست"))
             }.singleOrNull()
@@ -312,6 +313,8 @@ class PersianCarParser {
                     } else nextParts[hit.name] = partState
                     changed += "وضعیت بدنه"
                     if ("نامشخص" in hit.name && hit.name in nextParts) warnings += "محل دقیق «${hit.name.substringBefore(" (") }» روشن نیست."
+                    if (hit.name.startsWith("ستون") || hit.name == "اتاق")
+                        warnings += "آسیب سازه‌ای ستون یا اتاق نیازمند کارشناسی جداگانه است؛ معادل تأییدشده برای قیمت‌گذاری ندارد."
                 }
             }
             if (Regex("(?:دو|2|سه|3|چهار|4)\\s*(?:تا\\s*)?(?:درب|در)\\s*رنگ").containsMatchIn(clause) && (ordered.isEmpty() || ordered.any { "نامشخص" in it.name })) {
