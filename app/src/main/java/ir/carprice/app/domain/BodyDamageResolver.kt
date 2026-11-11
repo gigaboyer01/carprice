@@ -25,7 +25,7 @@ object BodyDamageResolver {
 
     /** First incomplete group is the current question. Existing parts are not selectable twice. */
     fun choices(spec: VehicleSpec): List<PriceChoice> {
-        val group = spec.pendingBodyGroups.firstOrNull() ?: return emptyList()
+        val group = spec.pendingBodyGroups.firstOrNull { it.remaining > 0 } ?: return emptyList()
         return options(group).filter { it !in group.selected && it !in spec.parts }.map {
             PriceChoice(kind = "count_part", label = it, part = group.id.toString(), value = it)
         }
@@ -44,12 +44,11 @@ object BodyDamageResolver {
     fun select(spec: VehicleSpec, choice: PriceChoice): VehicleSpec? {
         if (choice.kind != "count_part") return null
         val groupId = choice.part?.toIntOrNull() ?: return null
-        val group = spec.pendingBodyGroups.firstOrNull { it.id == groupId } ?: return null
+        val group = spec.pendingBodyGroups.firstOrNull { it.id == groupId && it.remaining > 0 } ?: return null
         val name = choice.value ?: return null
         if (name !in options(group) || name in spec.parts || name in group.selected || group.remaining <= 0) return null
         val updated = group.copy(selected = group.selected + name)
         val pending = spec.pendingBodyGroups.map { if (it.id == groupId) updated else it }
-            .filter { it.remaining > 0 }
         val next = spec.copy(parts = spec.parts + (name to group.state), pendingBodyGroups = pending)
         return cleanCountNotes(next)
     }
@@ -59,7 +58,10 @@ object BodyDamageResolver {
      * count claim, but only if one matching group can receive that exact panel.
      */
     fun reconcile(spec: VehicleSpec, explicitlyNamed: Set<String>): VehicleSpec {
-        var pending = spec.pendingBodyGroups
+        // Keep completed claims as provenance so later corrections reopen slots.
+        var pending = spec.pendingBodyGroups.map { group ->
+            group.copy(selected = group.selected.filter { spec.parts[it] == group.state })
+        }
         for (part in explicitlyNamed) {
             val state = spec.parts[part] ?: continue
             val candidates = pending.filter { it.state == state && it.remaining > 0 &&
@@ -67,14 +69,13 @@ object BodyDamageResolver {
             if (candidates.size != 1) continue
             val group = candidates.single()
             pending = pending.map { if (it.id == group.id) it.copy(selected = it.selected + part) else it }
-                .filter { it.remaining > 0 }
         }
         return cleanCountNotes(spec.copy(pendingBodyGroups = pending))
     }
 
     /** Short user replies can identify a panel without repeating the damage status. */
     fun chooseShortReply(spec: VehicleSpec, message: String): VehicleSpec? {
-        if (spec.pendingBodyGroups.isEmpty()) return null
+        if (spec.pendingBodyGroups.none { it.remaining > 0 }) return null
         val normalized = message.trim().replace(Regex("\\s+"), " ")
         val possibilities = choices(spec)
         val matching = possibilities.filter { choice ->
@@ -94,7 +95,7 @@ object BodyDamageResolver {
     ): List<PendingBodyGroup> {
         val old = previous.firstOrNull { it.kind == kind && it.area == area && it.state == state }
         if (old != null) return previous.map { if (it.id == old.id) it.copy(quantity = quantity,
-            selected = it.selected.take(quantity)) else it }.filter { it.remaining > 0 }
+            selected = it.selected.take(quantity)) else it }
         val nextId = (previous.maxOfOrNull { it.id } ?: 0) + 1
         return previous + PendingBodyGroup(nextId, kind, area, state, quantity)
     }
@@ -102,7 +103,7 @@ object BodyDamageResolver {
     fun cleanCountNotes(spec: VehicleSpec): VehicleSpec {
         // Count claims are authoritative in the structured list; never keep a
         // stale warning after the last pending location has been confirmed.
-        val hasUnresolved = spec.pendingBodyGroups.isNotEmpty() ||
+        val hasUnresolved = spec.pendingBodyGroups.any { it.remaining > 0 } ||
             spec.parts.keys.any { "نامشخص" in it }
         return spec.copy(notes = spec.notes.filterNot {
             it.startsWith("تعداد ") ||

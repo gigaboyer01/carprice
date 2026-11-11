@@ -409,7 +409,7 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 InfoLine("تیپ", spec.trim)
             }
             if (spec.parts.isNotEmpty() || spec.overall != null ||
-                spec.pendingBodyGroups.isNotEmpty() || spec.bodyConflicts.isNotEmpty()) {
+                spec.pendingBodyGroups.any { it.remaining > 0 } || spec.bodyConflicts.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                 Spacer(Modifier.height(10.dp))
@@ -419,7 +419,7 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                     val severity = spec.chassisSeverities[part]
                     InfoLine(part, if (severity == null) condition.label else "${condition.label} · ${severity.label}")
                 }
-                spec.pendingBodyGroups.forEach { group ->
+                spec.pendingBodyGroups.filter { it.remaining > 0 }.forEach { group ->
                     InfoLine("قطعات نیازمند تعیین محل", BodyDamageResolver.description(group))
                 }
                 if (spec.bodyConflicts.isNotEmpty()) {
@@ -452,7 +452,7 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
             ) {
                 val incomplete = !spec.ready || spec.mileage == null || spec.color == null ||
                     (spec.parts.isEmpty() && spec.overall == null) ||
-                    spec.pendingBodyGroups.isNotEmpty() || spec.bodyConflicts.isNotEmpty()
+                    spec.pendingBodyGroups.any { it.remaining > 0 } || spec.bodyConflicts.isNotEmpty()
                 Text(if (incomplete) "تکمیل مشخصات" else "محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(8.dp))

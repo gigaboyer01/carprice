@@ -67,7 +67,6 @@ object SessionJson {
                     (0 until selections.length()).map { selections.optString(it) }
                 }.orEmpty().distinct().filter { it.isNotBlank() }.take(quantity)
                 PendingBodyGroup(id, kind, area, state, quantity, selections)
-                    .takeIf { it.remaining > 0 }
             }
         }.orEmpty()
         val bodyConflicts = obj.optJSONArray("bodyConflicts")?.let { arr ->

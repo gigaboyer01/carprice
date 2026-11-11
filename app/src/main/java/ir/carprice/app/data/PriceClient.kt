@@ -198,8 +198,8 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
                 "برای قطعات زیر چند وضعیت متناقض ثبت شده است؛ در پیام بعدی وضعیت درست هر قطعه را مشخص کن: " +
                     spec.bodyConflicts.joinToString("، ")
             )
-            if (spec.pendingBodyGroups.isNotEmpty()) {
-                val group = spec.pendingBodyGroups.first()
+            if (spec.pendingBodyGroups.any { it.remaining > 0 }) {
+                val group = spec.pendingBodyGroups.first { it.remaining > 0 }
                 val options = BodyDamageResolver.choices(spec)
                 if (options.isEmpty()) throw ServiceException(
                     "unavailable", "تعداد یا محل قطعات با هم ناسازگار است؛ مقدار «${BodyDamageResolver.description(group)}» را اصلاح کن."

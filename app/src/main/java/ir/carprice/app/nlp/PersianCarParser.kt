@@ -460,7 +460,7 @@ class PersianCarParser {
         }
         if (result.overall?.contains("بدنه بدون رنگ") == true &&
             (nextParts.values.any { it == PartState.PAINTED || it == PartState.REPLACED ||
-                it == PartState.REPAIRED } || pendingGroups.isNotEmpty())) {
+                it == PartState.REPAIRED } || pendingGroups.any { it.remaining > 0 })) {
             result = result.copy(overall = null)
             changed += "وضعیت کلی"
         }
@@ -477,7 +477,8 @@ class PersianCarParser {
             it.startsWith("تعداد ") ||
                 it.contains("چند وضعیت متفاوت") || it.contains("در یک پیام متناقض") ||
                 (it.startsWith("محل دقیق") &&
-                    result.pendingBodyGroups.isEmpty() && result.parts.keys.none { name -> "نامشخص" in name })
+                    result.pendingBodyGroups.none { it.remaining > 0 } &&
+                    result.parts.keys.none { name -> "نامشخص" in name })
         }.takeLast(10))
         val choices = vehicleMatch.alternatives.map { car ->
             PriceChoice(kind = "catalog", label = car.title, value = car.key)
