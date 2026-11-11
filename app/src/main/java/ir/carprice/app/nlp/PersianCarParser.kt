@@ -47,7 +47,7 @@ class PersianCarParser {
     private data class Hit(val name: String, val start: Int, val end: Int)
     private data class StateHit(val state: PartState?, val start: Int, val end: Int)
     private val stateTokens = Regex(
-        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
+        "صافکاری\\s*(?:شده\\s*)?(?:بدون|بی)\\s*رنگ|صافکاری\\s*با\\s*رنگ|pdr|پی\\s*دی\\s*آر|ضربه\\s*(?:نداره|ندارد|نخورده|نیست)|بدون\\s*ضربه|کشیدگی(?:\\s*داره)?|جوشکاری(?:\\s*شده)?|تعویض\\s*نشده|تعویض\\s*نیست|عوض\\s*نشده|رنگ\\s*نخورده|رنگ\\s*نداره|رنگ\\s*نیست|رنگ\\s*نشده|(?:بدون|بی)\\s*رنگ(?:\\s*شدگی)?\\s*(?:نیست|نبود)|بدون\\s*رنگ|بی\\s*رنگ|فابریک|تعویض(?:ی|\\s*شده|ه)?|عوض\\s*شده|ضربه(?:\\s*خورده)?|صافکاری(?:\\s*شده)?|رنگ\\s*(?:شده|خورده|داره|ه)|رنگه|رنگ(?!\\s*خودرو)|سالم(?:ه)?"
     )
     private val colorAliases = listOf(
         "سفید صدفی" to listOf("سفید صدفی", "سفید مرواریدی"),
@@ -65,6 +65,20 @@ class PersianCarParser {
 
     fun parse(message: String, previous: VehicleSpec = VehicleSpec()): ParseResult {
         val t = KeyboardCorrection.correct(normalize(message))
+        if (previous.notes.any { it.startsWith("برای حذف وضعیت قبلی") } &&
+            Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$").matches(t)) {
+            val matching = previous.parts.keys.filter { name ->
+                (!t.contains("جلو") || name.contains("جلو")) &&
+                    (!t.contains("عقب") || name.contains("عقب")) &&
+                    (!t.contains("راست") || name.contains("راست")) &&
+                    (!t.contains("چپ") || name.contains("چپ"))
+            }
+            if (matching.size == 1) return ParseResult(
+                previous.copy(parts = previous.parts - matching.single(),
+                    notes = previous.notes.filterNot { it.startsWith("برای حذف وضعیت قبلی") }),
+                listOf("وضعیت بدنه")
+            )
+        }
         val pendingLocation = previous.parts.keys.filter { "نامشخص" in it }
         if (pendingLocation.size == 1 && Regex("^(?:(?:سمت|طرف)\\s*)?(?:(?:جلو|عقب)\\s*)?(?:چپ|راست)(?:\\s*(?:جلو|عقب))?$|^(?:جلو|عقب)$").matches(t)) {
             val old = pendingLocation.single()
@@ -351,6 +365,7 @@ class PersianCarParser {
                 "pdr" in compact || "پیدیآر" in compact -> PartState.PAINTLESS_REPAIRED
             "ضربهنداره" in compact || "ضربهندارد" in compact || "ضربهنخورده" in compact ||
                 "ضربهنیست" in compact || "بدونضربه" in compact -> PartState.HEALTHY
+            "صافکاریبارنگ" in compact -> PartState.PAINTED
             "کشیدگی" in compact -> PartState.HIT
             "جوشکاری" in compact -> PartState.REPAIRED
             "تعویضنشده" in compact || "تعویضنیست" in compact || "عوضنشده" in compact -> PartState.NOT_REPLACED
