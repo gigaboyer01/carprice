@@ -149,7 +149,8 @@ class PersianCarParser {
         if (Regex("بیمه|موتور معیوب|گیربکس معیوب|آب خوردگی|آبخور|آتش سوزی|چپ کرده").containsMatchIn(t)) {
             warnings += "این وضعیت در محاسبه خودکار معادل تأییدشده ندارد."
         }
-        val vehicleMatch = VehicleNameMatcher.find(t)
+        val vehicleText = normalize(message)
+        val vehicleMatch = VehicleNameMatcher.find(vehicleText)
         // Selecting a new brand/model must not inherit damage, trim or mileage
         // from an already identified, different vehicle.
         var result = if (vehicleMatch.alternatives.isNotEmpty() && previous.carKey != null)
@@ -190,7 +191,7 @@ class PersianCarParser {
             }
             changed += "خودرو"
         } else if (previous.carKey == null && vehicleMatch.alternatives.isEmpty() && vehicleMatch.mentionedBrand == null) {
-            val name = Regex("^(.+?)\\s+(?:مدل|سال|ساخت)\\s*[:：]?\\s*\\d{2,4}").find(t)
+            val name = Regex("^(.+?)\\s+(?:مدل|سال|ساخت)\\s*[:：]?\\s*\\d{2,4}").find(vehicleText)
                 ?.groupValues?.get(1)?.trim(' ', '،', ',')
             val candidate = name?.replace(Regex("^(?:(?:حالا|قیمت|ماشین|خودرو|لطفا|لطفاً|استعلام)\\s+)+"), "")
             if (!candidate.isNullOrBlank() && candidate.length in 2..80) {
@@ -258,7 +259,12 @@ class PersianCarParser {
         }
 
         // A trim is a combination of independent features; a gearbox word is not required.
-        val featureText = VehicleTerms.normalize(t)
+        val searchModel = result.carKey?.takeIf { it.startsWith("search:") }?.removePrefix("search:")
+        val knownProviderModel = searchModel?.takeIf { name ->
+            ProviderModelNames.names.any { normalize(it) == normalize(name) }
+        }
+        val trimInput = if (knownProviderModel == null) t else t.replaceFirst(normalize(knownProviderModel), "")
+        val featureText = VehicleTerms.normalize(trimInput)
         val numberWords = mapOf("یک" to "1", "اول" to "1", "دو" to "2", "دوم" to "2", "سه" to "3", "سوم" to "3", "چهار" to "4", "پنجم" to "5", "پنج" to "5", "شش" to "6", "هفت" to "7", "هشت" to "8", "نه" to "9", "ده" to "10")
         val numberedTrims = Regex("(?<![\\p{L}\\d])(?:تیپ|تیب|type|tip)\\s*[:：-]?\\s*(\\d{1,2}|یک|اول|دو|دوم|سه|سوم|چهار|پنج|پنجم|شش|هفت|هشت|ده)(?![\\p{L}\\d])")
             .findAll(featureText).filterNot { hit ->
@@ -271,9 +277,9 @@ class PersianCarParser {
         }
         val trimParts = buildList {
             if (numberedTrims.size == 1) add("تیپ ${numberedTrims.single()}")
-            if ("اتومات" in t || "خودکار" in t || Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic)(?![\\p{L}\\d])").containsMatchIn(t)) add("اتوماتیک")
-            else if ("دنده ای" in featureText || "دستی" in t) add("دنده‌ای")
-            if (Regex("(?<![\\p{L}\\d])(?:پانا|پانوراما|پاناروما|panorama|panoramic)(?![\\p{L}\\d])").containsMatchIn(t)) add("پانوراما")
+            if ("اتومات" in trimInput || "خودکار" in trimInput || Regex("(?<![\\p{L}\\d])(?:اتو|auto|automatic)(?![\\p{L}\\d])").containsMatchIn(trimInput)) add("اتوماتیک")
+            else if ("دنده ای" in featureText || "دستی" in trimInput) add("دنده‌ای")
+            if (Regex("(?<![\\p{L}\\d])(?:پانا|پانوراما|پاناروما|panorama|panoramic)(?![\\p{L}\\d])").containsMatchIn(trimInput)) add("پانوراما")
             if ("آپشنال" in featureText) add("آپشنال")
             if ("توربو" in featureText) add("توربو")
             if ("اسپرت" in featureText) add("اسپرت")
@@ -281,16 +287,16 @@ class PersianCarParser {
             if (result.carKey == "mvm_x22" && Regex("(?<![\\p{L}\\d])پرو(?![\\p{L}\\d])").containsMatchIn(featureText)) add("پرو")
             if ("نیمه فول" in featureText) add("نیمه فول")
             else if (Regex("(?<![\\p{L}])فول(?![\\p{L}])").containsMatchIn(featureText)) add("فول")
-            if ("3رادار" in t || "3 رادار" in t || "سه رادار" in t) add("۳ رادار")
-            if ("gt line" in t || "جی تی لاین" in t) add("GT LINE")
+            if ("3رادار" in trimInput || "3 رادار" in trimInput || "سه رادار" in trimInput) add("۳ رادار")
+            if ("gt line" in trimInput || "جی تی لاین" in trimInput) add("GT LINE")
             if (Regex("(?<![a-z])glx(?![a-z])").containsMatchIn(featureText)) add("GLX")
             if (Regex("(?<![\\p{L}\\d])lx(?![\\p{L}\\d])").containsMatchIn(featureText)) add("LX")
             if (Regex("(?<![\\p{L}\\d])ie(?![\\p{L}\\d])").containsMatchIn(featureText)) add("IE")
             if (Regex("(?<![\\p{L}\\d])اکسلنت(?![\\p{L}\\d])").containsMatchIn(featureText)) add("اکسلنت")
-            if (Regex("(?<![a-z0-9])tu5p(?![a-z0-9])").containsMatchIn(t)) add("TU5P")
-            if (Regex("(?<![a-z0-9])tu5(?![a-z0-9])|(?<![\\p{L}])تی\\s*یو\\s*5(?!\\d)").containsMatchIn(t)) add("TU5")
-            if (Regex("(?<![a-z0-9])esp(?![a-z0-9])").containsMatchIn(t)) add("ESP")
-            if ("دوگانه" in t || "گازسوز" in t || "گاز سوز" in t) add("دوگانه سوز")
+            if (Regex("(?<![a-z0-9])tu5p(?![a-z0-9])").containsMatchIn(trimInput)) add("TU5P")
+            if (Regex("(?<![a-z0-9])tu5(?![a-z0-9])|(?<![\\p{L}])تی\\s*یو\\s*5(?!\\d)").containsMatchIn(trimInput)) add("TU5")
+            if (Regex("(?<![a-z0-9])esp(?![a-z0-9])").containsMatchIn(trimInput)) add("ESP")
+            if ("دوگانه" in trimInput || "گازسوز" in trimInput || "گاز سوز" in trimInput) add("دوگانه سوز")
         }
         if (trimParts.isNotEmpty()) {
             var previousTrim = result.trim.orEmpty()
@@ -385,7 +391,9 @@ class PersianCarParser {
                 val chassisSection = if (ordered.count { it.name.startsWith("شاسی") } == 1)
                     clause else clause.substring(hit.start, (nextStart - 1).coerceAtMost(clause.length))
                 val severity = if (isChassis) ChassisPricing.detect(chassisSection) else null
-                val partState = status?.state ?: if (severity != null && isChassis) PartState.HIT else null
+                val partState = if (isChassis && "نامشخص" !in hit.name && severity == ChassisDamageSeverity.SEVERE &&
+                    status?.state != PartState.HEALTHY) PartState.HIT
+                else status?.state ?: if (severity != null && isChassis) PartState.HIT else null
                 if (partState != null) {
                     assignedStates[hit.start] = partState
                     if ("نامشخص" !in hit.name) {
@@ -553,6 +561,7 @@ class PersianCarParser {
             val nonBodyConflicts = result.bodyConflicts.filterNot { LocalBodySemanticEngine.owns(it) }
             val legacyNotes = result.notes.filterNot { note ->
                 note.startsWith("تعداد ") ||
+                    (note.contains("متناقض") && listOf("درب", "گلگیر", "کاپوت", "صندوق").any { note.contains(it) }) ||
                     (note.startsWith("محل دقیق") &&
                         listOf("درب", "گلگیر", "کاپوت", "صندوق").any { note.contains(it) })
             }

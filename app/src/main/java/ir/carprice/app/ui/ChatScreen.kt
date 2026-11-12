@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -56,8 +58,8 @@ import ir.carprice.app.domain.*
 import ir.carprice.app.theme.ChatInputDark
 import ir.carprice.app.theme.ChatInputLight
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import android.icu.util.Calendar as IcuCalendar
+import android.icu.util.ULocale
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -66,6 +68,7 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
     val drawer = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val expandedResults = remember(state.session.id) { mutableStateMapOf<String, Boolean>() }
     val density = LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
     val imeSource = WindowInsets.imeAnimationSource.getBottom(density)
@@ -77,9 +80,13 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
-    LaunchedEffect(state.session.id, state.session.messages.size, imeVisible) {
+    LaunchedEffect(state.session.id, state.session.messages.size, state.calculating, imeVisible) {
         if (state.session.messages.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+            val hasLoading = state.calculating ||
+                (state.parsing && state.session.messages.none { it.role == "spec" })
+            val lastIndex = state.session.messages.lastIndex + if (hasLoading) 1 else 0
+            withFrameNanos { }
+            listState.animateScrollToItem(lastIndex, scrollOffset = -with(density) { 12.dp.roundToPx() })
         }
     }
 
@@ -132,29 +139,37 @@ fun ChatScreen(viewModel: ChatViewModel, state: ChatUiState) {
             } else {
                 LazyColumn(
                     state = listState,
-                    reverseLayout = true,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (state.parsing && state.session.messages.none { it.role == "spec" }) item {
-                        SpecificationCard(spec = VehicleSpec(), enabled = false, yearCheck = YearCheck.IDLE,
-                            processing = true, onRetryYear = {}, onCalculate = {})
-                    }
-                    itemsIndexed(state.session.messages.asReversed()) { reversedIndex, message ->
-                        val index = state.session.messages.lastIndex - reversedIndex
+                    state.session.messages.forEachIndexed { index, message ->
+                        val messageKey = "message:$index:${message.at}"
+                        val expanded = expandedResults[messageKey] == true
+                        item(key = messageKey) {
                         MessageItem(
                             message = message,
                             isLatestSpec = index == state.session.messages.indexOfLast { it.role == "spec" },
                             isCurrentResult = message.spec == state.session.spec && index == state.session.messages.indexOfLast { it.result != null },
                             calculating = state.calculating,
-                            processing = state.parsing || state.calculating,
+                            processing = state.parsing,
                             ready = state.canCalculate,
                             yearCheck = state.yearCheck,
                             onRetryYear = viewModel::retryYearCheck,
                             onCalculate = viewModel::calculate,
-                            onChoose = viewModel::chooseOption
+                            onChoose = viewModel::chooseOption,
+                            detailsExpanded = expanded,
+                            onToggleDetails = { expandedResults[messageKey] = !expanded }
                         )
+                        }
+                    }
+                    if (state.calculating) item {
+                        SpecificationCard(spec = state.session.spec, enabled = false, yearCheck = YearCheck.IDLE,
+                            processing = true, onRetryYear = {}, onCalculate = {})
+                    }
+                    if (state.parsing && state.session.messages.none { it.role == "spec" }) item {
+                        SpecificationCard(spec = VehicleSpec(), enabled = false, yearCheck = YearCheck.IDLE,
+                            processing = true, onRetryYear = {}, onCalculate = {})
                     }
                 }
             }
@@ -254,9 +269,9 @@ private fun PinnedVehicle(spec: VehicleSpec) {
 @Composable
 private fun WelcomePanel(modifier: Modifier, examplesProgress: Float, onExample: (String) -> Unit) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(22.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 40.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Top
     ) {
         BrandMark(Modifier.widthIn(max = 190.dp).fillMaxWidth().height(64.dp))
         VersionHint()
@@ -320,7 +335,9 @@ private fun MessageItem(
     yearCheck: YearCheck,
     onRetryYear: () -> Unit,
     onCalculate: () -> Unit,
-    onChoose: (PriceChoice) -> Unit
+    onChoose: (PriceChoice) -> Unit,
+    detailsExpanded: Boolean,
+    onToggleDetails: () -> Unit
 ) {
     val user = message.role == "user"
     Row(
@@ -366,7 +383,12 @@ private fun MessageItem(
             }
             message.result?.let { result ->
                 Spacer(Modifier.height(8.dp))
-                ResultCard(result, spec = message.spec, onCalculate = onCalculate, onChoose = onChoose, calculating = calculating || !isCurrentResult, ready = ready)
+                ResultCard(result, spec = message.spec,
+                    onRetry = if (message.role == "year_check") onRetryYear else onCalculate,
+                    onChoose = onChoose, calculating = calculating || !isCurrentResult,
+                    ready = if (message.role == "year_check") message.spec?.ready == true else ready,
+                    detailsExpanded = detailsExpanded,
+                    onToggleDetails = onToggleDetails)
             }
         }
     }
@@ -438,9 +460,7 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 Text("برای محاسبه، نام خودرو و سال باید مشخص باشند.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
             when (yearCheck) {
-                YearCheck.INVALID -> Text("این مشخصات در سرویس پیدا نشد؛ مدل یا سال را اصلاح کن.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                YearCheck.CHOICE -> Text("برای ادامه، مدل یا تیپ دقیق را انتخاب کن.", style = MaterialTheme.typography.labelSmall)
-                YearCheck.UNAVAILABLE -> TextButton(onClick = onRetryYear) { Text("بررسی دوباره مدل و سال") }
+                YearCheck.INVALID, YearCheck.CHOICE, YearCheck.UNAVAILABLE -> Unit
                 else -> Unit
             }
             Spacer(Modifier.height(16.dp))
@@ -450,10 +470,17 @@ private fun SpecificationCard(spec: VehicleSpec, enabled: Boolean, yearCheck: Ye
                 shape = RoundedCornerShape(15.dp),
                 modifier = Modifier.fillMaxWidth().height(47.dp)
             ) {
-                val incomplete = !spec.ready || spec.mileage == null || spec.color == null ||
+                val nextStep = when {
+                    spec.car == null -> "انتخاب خودرو"
+                    spec.trim.isNullOrBlank() && spec.typeId == null -> "انتخاب تیپ"
+                    spec.year == null -> "انتخاب سال ساخت"
+                    spec.mileage == null -> "تعیین کارکرد"
+                    spec.color == null -> "انتخاب رنگ"
                     (spec.parts.isEmpty() && spec.overall == null) ||
-                    spec.pendingBodyGroups.any { it.remaining > 0 } || spec.bodyConflicts.isNotEmpty()
-                Text(if (incomplete) "تکمیل مشخصات" else "محاسبه قیمت", style = MaterialTheme.typography.labelLarge)
+                        spec.pendingBodyGroups.any { it.remaining > 0 } || spec.bodyConflicts.isNotEmpty() -> "تعیین وضعیت بدنه"
+                    else -> "محاسبه قیمت"
+                }
+                Text(nextStep, style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -511,10 +538,12 @@ private fun InfoLine(key: String, value: String) {
 private fun ResultCard(
     result: PriceResult,
     spec: VehicleSpec?,
-    onCalculate: () -> Unit,
+    onRetry: () -> Unit,
     onChoose: (PriceChoice) -> Unit,
     calculating: Boolean,
-    ready: Boolean
+    ready: Boolean,
+    detailsExpanded: Boolean,
+    onToggleDetails: () -> Unit
 ) {
     ElevatedCard(
         shape = RoundedCornerShape(22.dp),
@@ -522,15 +551,31 @@ private fun ResultCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(17.dp)) {
-            Text(if (result.status == "needs_choice") "انتخاب مشخصات" else "نتیجه استعلام", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (result.status == "needs_choice") "انتخاب مشخصات" else "نتیجه استعلام",
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (result.available && result.detail.isNotBlank()) {
+                    IconButton(onClick = onToggleDetails) {
+                        Icon(if (detailsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.MoreHoriz,
+                            contentDescription = if (detailsExpanded) "بستن توضیحات استعلام" else "توضیحات بیشتر استعلام")
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             if (result.available) {
+                result.midpoint?.let { midpoint ->
+                    Text("قیمت کارشناسی (میانگین بازه) · تومان", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(formatMoney(midpoint), style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(12.dp))
+                }
                 Text(if (result.status == "estimate") "بازه قیمت تخمینی · تومان" else "بازه قیمت پایه · تومان", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "${formatMoney(result.low!!)}  تا  ${formatMoney(result.high!!)}",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 spec?.let {
                     Spacer(Modifier.height(14.dp))
@@ -549,17 +594,19 @@ private fun ResultCard(
             } else if (result.status != "needs_choice") {
                 Text("قیمت در دسترس نیست", style = MaterialTheme.typography.titleMedium)
             }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    result.detail,
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (!result.available || detailsExpanded) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        result.detail,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             if (result.choices.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
@@ -580,15 +627,11 @@ private fun ResultCard(
                     }
                 }
             } else {
-                Spacer(Modifier.height(11.dp))
-                Text(
-                    "هر استعلام، با یک نسخه مستقل از چت، در تاریخچه ذخیره شده است.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                TextButton(onClick = onCalculate, enabled = !calculating && ready && spec?.ready == true) {
-                    Text("استعلام مجدد")
+                if (!result.available && result.status != "needs_choice") {
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = onRetry, enabled = !calculating && ready && spec?.ready == true) {
+                        Text("استعلام مجدد")
+                    }
                 }
             }
         }
@@ -624,8 +667,7 @@ private fun MessageComposer(
                 onValueChange = { if (it.length <= 1000) value = it },
                 enabled = enabled,
                 minLines = 1, maxLines = 5,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (enabled) send() }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -831,5 +873,10 @@ private fun HistoryGroupCard(
 }
 
 private fun shortDate(epoch: Long): String = runCatching {
-    faDigits(SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("fa", "IR")).format(Date(epoch)))
+    val calendar = IcuCalendar.getInstance(ULocale.forLanguageTag("fa-IR-u-ca-persian"))
+    calendar.timeInMillis = epoch
+    faDigits(String.format(Locale.ROOT, "%04d/%02d/%02d %02d:%02d",
+        calendar.get(IcuCalendar.YEAR), calendar.get(IcuCalendar.MONTH) + 1,
+        calendar.get(IcuCalendar.DAY_OF_MONTH), calendar.get(IcuCalendar.HOUR_OF_DAY),
+        calendar.get(IcuCalendar.MINUTE)))
 }.getOrDefault("")

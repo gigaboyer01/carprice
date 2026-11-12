@@ -75,11 +75,19 @@ object CarCatalog {
         CatalogCar("bmw_x3", "بی‌ام‌و X3", "بی ام و", listOf("بی ام و x3", "ب ام و x3", "bmw x3", "x3")),
         CatalogCar("bmw_x5", "بی‌ام‌و X5", "بی ام و", listOf("بی ام و x5", "ب ام و x5", "bmw x5", "x5")),
         CatalogCar("benz_c200", "مرسدس C200", "بنز", listOf("بنز c200", "مرسدس c200", "c200")),
+        CatalogCar("benz_c_class", "بنز کلاس C", "بنز", listOf("بنز c", "مرسدس c", "بنز کلاس c", "مرسدس کلاس c", "benz c class", "mercedes c class", "cclass"), providerAliases = listOf("C", "cclass")),
+        CatalogCar("benz_a_class", "بنز کلاس A", "بنز", listOf("بنز a", "مرسدس a", "بنز کلاس a", "مرسدس کلاس a", "benz a class", "mercedes a class", "aclass"), providerAliases = listOf("A", "aclass")),
         CatalogCar("benz_e200", "مرسدس E200", "بنز", listOf("بنز e200", "مرسدس e200", "e200")),
         CatalogCar("benz_e250", "مرسدس E250", "بنز", listOf("بنز e250", "مرسدس e250", "e250")),
         CatalogCar("benz_s500", "مرسدس S500", "بنز", listOf("بنز s500", "مرسدس s500", "s500")),
         CatalogCar("benz_cla", "مرسدس CLA", "بنز", listOf("بنز cla", "مرسدس cla", "cla")),
         CatalogCar("chery_tiggo7", "چری تیگو ۷", "چری", listOf("چری تیگو 7", "تیگو 7", "tiggo 7", "تیگو7")),
+        CatalogCar("chery_arrizo5", "چری آریزو ۵", "مدیران خودرو",
+            listOf("چری آریزو 5", "آریزو 5", "اریزو 5", "آریزو5", "اریزو5", "arizo 5", "arrizo 5", "chery arrizo 5"),
+            providerAliases = listOf("چری آریزو 5")),
+        CatalogCar("chery_arrizo5_fl", "چری آریزو ۵ FL", "مدیران خودرو",
+            listOf("چری آریزو 5 fl", "آریزو 5 fl", "اریزو 5 fl", "آریزو 5 اف ال", "اریزو 5 اف ال", "آریزو5 fl", "اریزو5 fl", "arrizo 5 fl", "arrizo 5fl", "arizo 5 fl", "arizo 5fl", "chery arrizo 5 fl"),
+            providerAliases = listOf("چری آریزو 5 FL")),
         CatalogCar("chery_tiggo7_pro", "فونیکس تیگو ۷ پرو", "فونیکس", listOf("تیگو 7 پرو", "تیگو7 پرو", "چری تیگو 7 پرو", "فونیکس تیگو 7 پرو", "tiggo 7 pro", "tiggo7 pro", "تیگو 7 پرو f7", "f7")),
         CatalogCar("chery_tiggo8", "چری تیگو ۸", "چری", listOf("چری تیگو 8", "تیگو 8", "tiggo 8", "تیگو8")),
         CatalogCar("mvm_x22", "ام‌وی‌ام X22", "ام وی ام", listOf("ام وی ام x22", "mvm x22", "x22", "ام وی ام ایکس 22", "mvm x 22", "x 22", "x-22", "ایکس 22", "ایکس۲۲")),
@@ -169,6 +177,12 @@ data class PriceResult(
     val choices: List<PriceChoice> = emptyList()
 ) {
     val available get() = status in setOf("base_only", "estimate") && low != null && high != null
+    val midpoint: Long? get() {
+        if (!available) return null
+        val lower = low ?: return null
+        val upper = high ?: return null
+        return lower / 2 + upper / 2 + (lower % 2 + upper % 2) / 2
+    }
 }
 
 data class ChatMessage(

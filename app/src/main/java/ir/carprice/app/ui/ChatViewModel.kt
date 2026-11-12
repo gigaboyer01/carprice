@@ -61,9 +61,12 @@ class ChatViewModel(
         val spec = session.spec
         val version = ++yearCheckVersion
         if (!spec.ready) { _state.update { it.copy(yearCheck = YearCheck.IDLE) }; return }
-        _state.update { it.copy(yearCheck = YearCheck.CHECKING) }
+        _state.update { state ->
+            state.copy(yearCheck = YearCheck.CHECKING,
+                session = state.session.copy(messages = state.session.messages.filterNot { it.role == "year_check" }))
+        }
         viewModelScope.launch {
-            val result = repository.priceClient.checkModelYear(spec)
+            val result = repository.priceClient.checkModelYear(spec, requireTrimChoice = true)
             val current = _state.value.session
             if (version != yearCheckVersion || current.id != session.id || current.spec.carKey != spec.carKey ||
                 current.spec.year != spec.year || current.spec.modelId != spec.modelId ||
@@ -74,15 +77,19 @@ class ChatViewModel(
                 result.status == "model_year_missing" -> YearCheck.INVALID
                 else -> YearCheck.UNAVAILABLE
             }) }
-            val message = if (result.choices.isEmpty()) ChatMessage("assistant", result.detail)
-                else ChatMessage("choice", "مدل دقیق را برای بررسی سال انتخاب کن.", spec = current.spec, result = result)
+            val message = ChatMessage("year_check", "", spec = current.spec, result = result)
             val updated = current.copy(messages = current.messages + message)
             _state.update { it.copy(session = updated) }
             persist { repository.save(updated) }
         }
     }
 
-    fun retryYearCheck() { checkYear(_state.value.session) }
+    fun retryYearCheck() {
+        val current = _state.value.session
+        val updated = current.copy(messages = current.messages.filterNot { it.role == "year_check" && it.spec == current.spec })
+        _state.update { it.copy(session = updated) }
+        checkYear(updated)
+    }
 
     private fun persist(block: suspend () -> Unit) {
         persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -123,6 +130,7 @@ class ChatViewModel(
         val now = System.currentTimeMillis()
         val pending = session.copy(messages = session.messages + ChatMessage("user", value, now))
         _state.update { it.copy(session = pending, parsing = true, yearCheck = if (previousCheck == YearCheck.CHECKING) YearCheck.IDLE else previousCheck) }
+        persist { repository.save(pending) }
         viewModelScope.launch {
         val parsed = try {
             withContext(Dispatchers.Default) { interpreter.parse(value, session) }
@@ -144,7 +152,9 @@ class ChatViewModel(
                 "محل دقیق قطعه را از گزینه‌ها انتخاب کن:"
             parsed.choices.isNotEmpty() -> "مدل دقیق خودرو را از گزینه‌ها انتخاب کن:"
             parsed.spec.car == null -> "نام دقیق خودرو را بنویس؛ مثلاً «پژو ۲۰۷ مدل ۱۴۰۰ اتوماتیک»."
-            parsed.spec.year == null -> "سال ساخت خودرو را هم بنویس."
+            parsed.spec.trim.isNullOrBlank() && parsed.spec.typeId == null && parsed.spec.year == null ->
+                "ابتدا تیپ خودرو را بنویس (مثلاً «تیپ: LX»)؛ سپس سال ساخت را مشخص کن."
+            parsed.spec.year == null -> "سال ساخت خودرو را بنویس."
             parsed.changed.contains("وضعیت بدنه") && spec.parts == session.spec.parts &&
                 spec.overall == session.spec.overall ->
                 "این قطعه وضعیت آسیب ثبت‌شده‌ای ندارد؛ آیتم جدیدی به فهرست بدنه اضافه نشد."
@@ -203,6 +213,7 @@ class ChatViewModel(
                 typeId = choice.id.takeIf { it > 0 } ?: return,
                 trim = choice.label
             )
+            "year" -> before.copy(year = choice.value?.toIntOrNull() ?: return, typeId = null)
             "color" -> before.copy(color = choice.value ?: return)
             "overall" -> before.copy(overall = choice.value ?: return)
             "clearpart" -> before.copy(
@@ -258,7 +269,11 @@ class ChatViewModel(
         val session = _state.value.session
         if (!_state.value.canCalculate) return
         navigationVersion++
-        _state.update { it.copy(calculating = true) }
+        val last = session.messages.lastOrNull()
+        val retrying = last?.role == "estimate" && last.spec == session.spec &&
+            last.result?.let { !it.available && it.status != "needs_choice" } == true
+        val activeSession = if (retrying) session.copy(messages = session.messages.dropLast(1)) else session
+        _state.update { it.copy(session = activeSession, calculating = true) }
         viewModelScope.launch {
             val price = try {
                 repository.priceClient.getBasePrice(session.spec, session.messages.filter { it.role == "user" }.map { it.text })

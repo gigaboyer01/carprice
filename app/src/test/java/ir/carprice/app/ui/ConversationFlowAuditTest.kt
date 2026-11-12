@@ -18,6 +18,22 @@ class ConversationFlowAuditTest {
             result = PriceResult(low = 1, high = 2, status = "estimate", detail = "تست"))
     ))
 
+    @Test fun unrelatedReplyWhileAskingForTrimDoesNotBecomeTrim() {
+        val waiting = ChatSession("waiting", VehicleSpec(carKey = "peugeot_pars"),
+            listOf(ChatMessage("assistant", "ابتدا تیپ خودرو را بنویس (مثلاً «تیپ: LX»)؛ سپس سال ساخت را مشخص کن.")))
+        val result = interpreter.parse("امروز هوا چطوره؟", waiting)
+        assertNull(result.spec.trim)
+        assertEquals("peugeot_pars", result.spec.carKey)
+    }
+
+    @Test fun explicitTrimReplyIsPreservedBeforeYear() {
+        val waiting = ChatSession("waiting", VehicleSpec(carKey = "peugeot_pars"),
+            listOf(ChatMessage("assistant", "ابتدا تیپ خودرو را بنویس (مثلاً «تیپ: LX»)؛ سپس سال ساخت را مشخص کن.")))
+        val result = interpreter.parse("تیپ: LX", waiting)
+        assertTrue(result.spec.trim.orEmpty().contains("lx", ignoreCase = true))
+        assertNull(result.spec.year)
+    }
+
     @Test fun mileageCorrectionPreservesVehicleAndDamage() {
         val result = interpreter.parse("کارکردش ۶۰ هزار بود", session())
         assertEquals(60000L, result.spec.mileage)

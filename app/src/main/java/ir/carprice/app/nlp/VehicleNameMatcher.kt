@@ -31,6 +31,12 @@ internal object VehicleNameMatcher {
             }
         }
     }
+    private val providerNamePatterns by lazy {
+        ProviderModelNames.names.map(CarBrandDictionary::normalizeName)
+            .filter { it.length >= 3 }.distinct().map { name ->
+                name to Regex("(?<![\\p{L}\\d])" + Regex.escape(name) + "(?![\\p{L}\\d])")
+            }
+    }
 
     private val nonModelWords = setOf(
         "قیمت", "تومان", "میلیون", "هزار", "هزارتا", "کیلومتر", "کارکرد",
@@ -71,7 +77,15 @@ internal object VehicleNameMatcher {
             }
         }
         if (multipleModels) return Match(null, mentionedBrand = brandName, multipleModels = true)
-
+        // A longer exact provider model name takes precedence over a partial or
+        // fuzzy local match. Let the caller search that model explicitly.
+        val providerHit = providerNamePatterns.flatMap { (_, pattern) -> pattern.findAll(text).toList() }
+            .maxByOrNull { it.value.length }
+        if (providerHit != null && exact.none {
+                it.first <= providerHit.range.first && it.endExclusive >= providerHit.range.last + 1
+            } && (exact.isEmpty() || exact.any {
+                providerHit.range.first <= it.first && providerHit.range.last + 1 >= it.endExclusive
+            })) return Match(null)
         val raw = if (exact.isNotEmpty()) exact else fuzzyEvidence(text)
         val ranked = raw.groupBy { it.car.key }.values.map { items ->
             items.maxBy { it.score }
@@ -117,7 +131,8 @@ internal object VehicleNameMatcher {
                 if (normalized.contains(' ') || normalized.length < 5 || tokens.isEmpty()) 0
                 else {
                     val distance = tokens.minOfOrNull { token ->
-                        if (kotlin.math.abs(token.length - normalized.length) > 1) 99
+                        if (token.filter(Char::isDigit) != normalized.filter(Char::isDigit)) 99
+                        else if (kotlin.math.abs(token.length - normalized.length) > 1) 99
                         else levenshtein(token, normalized)
                     } ?: 99
                     if (distance == 1) 180 + normalized.length * 4 else 0

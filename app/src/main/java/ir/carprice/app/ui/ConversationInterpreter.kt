@@ -25,6 +25,10 @@ internal class ConversationInterpreter(private val parser: PersianCarParser) {
             if (fresh.spec.car != null) fresh else parser.parse(value, session.spec)
         } else parser.parse(value, session.spec)
         return when {
+            session.spec.car != null && session.spec.year == null && session.spec.trim.isNullOrBlank() &&
+                session.messages.lastOrNull()?.text?.startsWith("ابتدا تیپ خودرو را بنویس") == true &&
+                extracted.changed.isEmpty() && Regex("^تیپ\\s*[:：]\\s*\\S.{0,79}$").matches(text) ->
+                ParseResult(session.spec.copy(trim = value.substringAfter(':', value.substringAfter('：')).trim()), listOf("تیپ"))
             session.spec.car == null && extracted.spec.car == null && extracted.changed.isEmpty() && extracted.choices.isEmpty() &&
                 session.messages.lastOrNull()?.text?.startsWith("نام دقیق خودرو را بنویس") == true ->
                 ParseResult(session.spec.copy(carKey = "search:$value"), listOf("خودرو"))

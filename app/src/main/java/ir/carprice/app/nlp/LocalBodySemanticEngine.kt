@@ -83,7 +83,7 @@ internal object LocalBodySemanticEngine {
     private fun classify(s: String): PartState = when {
         "صافکاری" in s && ("بدون" in s || "بی رنگ" in s) || "pdr" in s || "پی دی آر" in s ->
             PartState.PAINTLESS_REPAIRED
-        "بدون رنگ" in s || "بی رنگ" in s || "فابریک" in s || "سالم" in s ||
+        Regex("(?:بدون|بی)\\s*رنگ").containsMatchIn(s) || "فابریک" in s || "سالم" in s ||
             ("رنگ" in s && listOf("نخورده", "نداره", "ندارد", "نشده", "نیست").any { it in s }) ->
             PartState.ORIGINAL
         "تعویض نشده" in s || "عوض نشده" in s -> PartState.NOT_REPLACED
@@ -177,10 +177,13 @@ internal object LocalBodySemanticEngine {
             }
         }
 
-        for (clause in text.split(Regex("[؛;\\n.!؟?]+"))) {
+        for (clause in text.split(Regex("[،,؛;\\n.!؟?]+"))) {
             val found = mentions(clause)
             if (found.isEmpty()) continue
-            val damage = states.findAll(clause).map {
+            val damage = states.findAll(clause).filterNot {
+                Regex("^(?:\\s*)(?:نیست|نبود)(?![\\p{L}])").containsMatchIn(clause.substring(it.range.last + 1)) &&
+                    Regex("^(?:بدون|بی)\\s*رنگ").containsMatchIn(it.value)
+            }.map {
                 Damage(it.range.first, it.range.last+1, classify(it.value))
             }.toList()
             for ((index, entity) in found.withIndex()) {
@@ -190,6 +193,7 @@ internal object LocalBodySemanticEngine {
                     local.isNotEmpty() -> local
                     damage.size == 1 && found.size > 1 && damage[0].start >= found.last().end &&
                         Regex("و|،|,").containsMatchIn(clause.substring(entity.end, next)) &&
+                        !Regex("(?:بی|بدون)\\s*رنگ\\s*(?:نیست|نبود)").containsMatchIn(clause.substring(entity.end, next)) &&
                         !Regex("سفید|مشکی|سیاه|قرمز|نقره|طوسی|آبی|سبز")
                             .containsMatchIn(clause.substring(entity.end, next)) -> damage
                     index == 0 && damage.size == 1 && damage[0].end <= entity.start -> damage
@@ -240,11 +244,20 @@ internal object LocalBodySemanticEngine {
                     }
                 }
                 if (condition in setOf(PartState.ORIGINAL, PartState.HEALTHY, PartState.NOT_REPLACED)) {
+                    fun clearMatching(name: String) {
+                        val old = painted[name]
+                        val clear = when (condition) {
+                            PartState.NOT_REPLACED -> old == PartState.REPLACED
+                            PartState.HEALTHY -> old == PartState.HIT
+                            else -> if (assignment.any { "سالم" in clause.substring(it.start, it.end) }) true else old == PartState.PAINTED
+                        }
+                        if (clear) painted.remove(name)
+                    }
                     if (entity.exact != null) {
-                        painted.remove(entity.exact)
+                        clearMatching(entity.exact)
                         conflicts.remove(entity.exact)
                     } else if (entity.plural || entity.count == options.size || options.size == 1) {
-                        options.forEach { painted.remove(it); conflicts.remove(it) }
+                        options.forEach { clearMatching(it); conflicts.remove(it) }
                     } else {
                         val existing = options.filter { it in painted }
                         if (existing.size == 1) painted.remove(existing.single())
