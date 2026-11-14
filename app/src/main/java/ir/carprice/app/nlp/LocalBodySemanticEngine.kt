@@ -152,7 +152,7 @@ internal object LocalBodySemanticEngine {
         // "بی رنگ نیست" and "فابریک نبود" are NOT original-paint assertions.
         val assertedClean = mentions(text).isEmpty() && globalClean.findAll(text).any { match ->
             val after = text.substring(match.range.last + 1).trimStart()
-            !Regex("^(?:نیست|نبود|نباشد|نباشه|نمی\s*باشد|نمی\s*شه|نشد|نه)(?![\p{L}])")
+            !Regex("^(?:نیست|نبود|نباشد|نباشه|نمی\\s*باشد|نمی\\s*شه|نشد|نه)(?![\\p{L}])")
                 .containsMatchIn(after)
         }
         if (assertedClean) {
