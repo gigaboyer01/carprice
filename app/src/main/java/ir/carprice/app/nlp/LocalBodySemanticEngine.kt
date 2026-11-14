@@ -148,8 +148,14 @@ internal object LocalBodySemanticEngine {
             overall = "دوررنگ (طبق گفته کاربر)"
             understood = true
         }
-        if (globalClean.containsMatchIn(text) && mentions(text).isEmpty() &&
-            !Regex("(?:نیست|نبود|نه)\\s*$").containsMatchIn(text.substringAfter("بدون رنگ", "").take(12))) {
+        // Negation belongs to the exact clean synonym that matched.
+        // "بی رنگ نیست" and "فابریک نبود" are NOT original-paint assertions.
+        val assertedClean = mentions(text).isEmpty() && globalClean.findAll(text).any { match ->
+            val after = text.substring(match.range.last + 1).trimStart()
+            !Regex("^(?:نیست|نبود|نباشد|نباشه|نمی\\s*باشد|نمی\\s*شه|نشد|نه)(?![\\p{L}])")
+                .containsMatchIn(after)
+        }
+        if (assertedClean) {
             painted.entries.removeAll { it.value == PartState.PAINTED }
             groups.removeAll { it.state == PartState.PAINTED }
             conflicts.removeAll { owns(it) || it == "قطعه نامشخص" }

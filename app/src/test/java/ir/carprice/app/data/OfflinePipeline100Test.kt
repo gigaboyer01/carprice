@@ -4,20 +4,27 @@ import ir.carprice.app.nlp.PersianCarParser
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
- * 100 offline integration pipelines: text -> spec -> JSON snapshot ->
+ * 100 independently reported JUnit parameterized offline integration pipelines: text -> spec -> JSON snapshot ->
  * model/trim resolution -> fake price-page response -> validated range.
  * This is NOT an Android UI or real-provider end-to-end test.
  */
-class OfflinePipeline100Test {
+@RunWith(Parameterized::class)
+class OfflinePipeline100Test(private val iteration: Int) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "case_{0}")
+        fun allCases(): Collection<Array<Any>> =
+            (0 until 100).map { arrayOf<Any>(it) }
+    }
+
     private val parser = PersianCarParser()
 
-    @Test fun oneHundredEndToEndBusinessPipelinesWithFakeTransport() = runBlocking {
-        val used = HashSet<Long>()
-        repeat(100) { iteration ->
+    @Test fun endToEndBusinessPipelineWithFakeTransport() = runBlocking {
             val km = 1000L + iteration * 1234L
-            assertTrue("Duplicate mileage test case", used.add(km))
             val text = "ام وی ام ایکس ۳۳ کراس اتوماتیک مدل ۱۴۰۳ سفید کارکرد $km کیلومتر بدنه بدون رنگ"
             val parsed = parser.parse(text).spec
             assertEquals(text, "mvm_x33_cross", parsed.carKey)
@@ -62,7 +69,5 @@ class OfflinePipeline100Test {
             assertTrue(text, requests.any { it.contains("brand-model-search") })
             assertTrue(text, requests.any { it.contains("getcartypenew") })
             assertTrue(text, requests.any { it.startsWith("/carprice/") })
-        }
-        assertEquals(100, used.size)
     }
 }
