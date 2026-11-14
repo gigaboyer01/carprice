@@ -22,6 +22,7 @@
 - تست `OfflinePricingSafetyTest` برای مسیرهای معتبر از `PriceClient(testFetch = ...)` استفاده می‌کند؛ همه پاسخ‌ها در حافظه هستند.
 - اگر متغیر `CARPRICE_OFFLINE_TESTS=1` باشد، `PriceClient.fetch` **پیش از** ایجاد `HttpURLConnection` هر درخواست واقعی را رد می‌کند. Mockهای تزریق‌شده تحت تأثیر نیستند.
 - در workflow دستی، `CARPRICE_OFFLINE_TESTS=1` و `CARPRICE_LIVE_TESTS=0` به‌صورت صریح تنظیم شده‌اند.
+- تنظیمات `app/build.gradle.kts` همین دو متغیر را برای **تمام وظایف JVM Test** نیز اجباری می‌کند؛ حتی اگر محیط کاربر اجرای Live را درخواست کند، خود وظیفه تست به سرویس متصل نمی‌شود.
 - تست‌های Live قدیمی تنها با `CARPRICE_LIVE_TESTS=1` فعال می‌شوند؛ در CI دستی این مقدار صفر است.
 
 ## اجرای پیشنهادی (کاملاً بدون درخواست به همراه مکانیک)
