@@ -63,6 +63,10 @@ class PriceClient(private val testFetch: ((String) -> String)? = null) {
 
     private fun fetch(path: String, limit: Int = 2_000_000): String {
         testFetch?.let { return it(path) }
+        // CI/test opt-in: fail closed BEFORE any outbound connection to the provider.
+        if (System.getenv("CARPRICE_OFFLINE_TESTS") == "1") {
+            throw ServiceException("offline_test", "استعلام اینترنتی در حالت تست آفلاین ممنوع است.")
+        }
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.connectTimeout = 12_000
         connection.readTimeout = 20_000
