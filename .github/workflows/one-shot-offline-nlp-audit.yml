@@ -1,0 +1,62 @@
+name: One-shot offline NLP audit
+on:
+  push:
+    branches:
+      - audit/offline-nlp-2026-11-14
+
+jobs:
+  offline-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      CARPRICE_OFFLINE_TESTS: '1'
+      CARPRICE_LIVE_TESTS: '0'
+    steps:
+      - name: Block provider hostnames before any build step
+        shell: bash
+        run: |
+          echo '127.0.0.1 www.hamrah-mechanic.com hamrah-mechanic.com' | sudo tee -a /etc/hosts
+          grep -E 'hamrah-mechanic.com' /etc/hosts
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Execute all unit tests without provider connections
+        shell: bash
+        run: |
+          set +e
+          gradle --no-daemon :app:testDebugUnitTest --continue --stacktrace > /tmp/carprice-audit.log 2>&1
+          code=$?
+          echo "GRADLE_EXIT_CODE=$code"
+          tail -n 180 /tmp/carprice-audit.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files = list(Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          summary = dict(files=len(files), tests=0, failures=0, errors=0, skipped=0)
+          failed = []
+          for p in files:
+              root = ET.parse(p).getroot()
+              for key in ('tests', 'failures', 'errors', 'skipped'):
+                  summary[key] += int(root.attrib.get(key, 0))
+              for case in root.findall('.//testcase'):
+                  failure = case.find('failure')
+                  error = case.find('error')
+                  if failure is not None or error is not None:
+                      item = failure if failure is not None else error
+                      failed.append((p.name, case.attrib.get('name'), item.attrib.get('message',''), (item.text or '')[:1500]))
+          print('OFFLINE_JUNIT_SUMMARY', summary)
+          for entry in failed[:35]:
+              print('OFFLINE_TEST_FAILURE', repr(entry))
+          PY
+          exit "$code"
