@@ -1,8 +1,6 @@
 name: One-shot offline NLP audit
 on:
-  push:
-    branches:
-      - audit/offline-nlp-2026-11-14
+  workflow_dispatch:
 
 jobs:
   offline-audit:
