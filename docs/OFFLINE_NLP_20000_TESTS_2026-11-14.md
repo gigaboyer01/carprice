@@ -28,7 +28,7 @@
 ## اجرای پیشنهادی (کاملاً بدون درخواست به همراه مکانیک)
 ```bash
 CARPRICE_OFFLINE_TESTS=1 CARPRICE_LIVE_TESTS=0 ./gradlew :app:testDebugUnitTest \
-  --tests '*OfflineLanguage20000Test' --tests '*OfflinePricingSafetyTest'
+  --tests '*OfflineLanguage20000Test' --tests '*OfflinePricingSafetyTest' --tests '*OfflinePipeline100Test'
 ```
 
 برای اجرای همه تست‌های واحد و بیلد Android به‌صورت آفلاین نسبت به سرویس قیمت‌گذاری:
@@ -44,7 +44,8 @@ CARPRICE_OFFLINE_TESTS=1 CARPRICE_LIVE_TESTS=0 ./gradlew testDebugUnitTest assem
 - آزمون‌های شبکه با callback Mock طراحی شده‌اند و هر مسیر HTTP غیرمنتظره به خطا تبدیل می‌شود.
 - این سناریوها تولیدشونده و عمدتاً ساختاریافته‌اند؛ معادل ۲۰٬۰۰۰ مکالمه مستقل برچسب‌گذاری‌شده توسط انسان نیستند.
 - `OfflinePricingSafetyTest` نیز شامل آزمون عدم تماس شبکه، پاسخ ساختگی معتبر و guard CI است؛ خارج از ۲۰٬۰۰۰ سناریو شمرده شده.
-- تست‌های `Room` واقعی، رابط گرافیکی روی دستگاه و آزمون ۱۰۰تایی E2E UI در این تغییر اجرا/اضافه نشده‌اند.
+- `OfflinePipeline100Test` دارای ۱۰۰ مسیر یکپارچهٔ آفلاین از متن تا Snapshot، اعتبارسنجی مدل/تیپ و قیمت Mock است. این مسیرها **تست UI روی دستگاه نیستند** و جزو ۲۰٬۰۰۰ مورد شمرده نشده‌اند.
+- تست‌های `Room` واقعی و رابط گرافیکی روی دستگاه و آزمون E2E UI اجرا/اضافه نشده‌اند؛ ۱۰۰ مورد جدید صرفاً تست مسیر یکپارچهٔ تجاری بدون UI و شبکه واقعی هستند.
 
 ## وضعیت تأیید
 **کد تست و محدودیت شبکه اضافه شده است. تا وقتی خروجی اجرای JUnit روی آخرین commit مشاهده نشده باشد، نتیجه باید NOT RUN / UNVERIFIED ثبت شود، نه PASS.**
