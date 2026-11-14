@@ -344,8 +344,14 @@ class PersianCarParser {
                 .findAll(clause).any { hit ->
                     !Regex("^\\s*(?:نیست|نبود|نه)(?![\\p{L}])").containsMatchIn(clause.substring(hit.range.last + 1))
                 }
+            // "فابریک نیست" negates factory paint; a literal "فابریک"
+            // match is insufficient to assert an original-paint body.
             val globalFactoryPaint = ordered.isEmpty() &&
-                Regex("(?<![\\p{L}])فابریک(?:ه|هست|است)?(?![\\p{L}])").containsMatchIn(clause)
+                Regex("(?<![\\p{L}])فابریک(?:ه|هست|است)?(?![\\p{L}])")
+                    .findAll(clause).any { hit ->
+                        !Regex("^\\s*(?:نیست|نبود|نه|نباشد|نباشه|نمی\\s*باشد|نمی\\s*شه|نشد)(?![\\p{L}])")
+                            .containsMatchIn(clause.substring(hit.range.last + 1))
+                    }
             val globalAllPaint = ordered.isEmpty() &&
                 Regex("(?:بدنه|ماشین|خودرو)\\s*(?:کامل\\s*)?رنگ\\s*(?:شده|خورده)|(?:تمام|همه)\\s*(?:بدنه|ماشین|خودرو)\\s*رنگ").containsMatchIn(clause)
             if (globalAllPaint) {
